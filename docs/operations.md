@@ -61,7 +61,7 @@ dst.commit()
 print(len(src), len(dst))
 ```
 
-Copy every record, revoked ones included. hivemind-core gives a new client the record count plus one as its `client_id`. If you leave records out, a new client can replace an old one.
+Copy every record, revoked ones included. hivemind-core gives a new client the record count plus one as its `client_id`. If you leave records out, a new client can replace an old one. A Redis source does not list revoked clients, so this script leaves them out ([hivemind-redis-database issue 64](https://github.com/JarbasHiveMind/hivemind-redis-database/issues/64)).
 
 ## Revoke a client on a running server
 
