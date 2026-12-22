@@ -1,223 +1,84 @@
-# Operations
+# Operate the JSON database
+<!-- agent-hint
+covers: how to back up, restore, edit, move and repair the store
+source: hivemind_json_database/__init__.py, pyproject.toml
+generated: no
+verify: XDG_DATA_HOME=$(mktemp -d) XDG_CONFIG_HOME=$(mktemp -d) python3 -c 'import re,sys,json,subprocess as s; t=open(sys.argv[1]).read(); [json.loads(b) for b in re.findall(r"^```json\n(.*?)^```",t,re.S|re.M)]; o=lambda c: s.run([sys.executable,"-c",c],capture_output=True,text=True,check=True).stdout; out=dict(re.findall(r"^```python\n(.*?)^```\n\n```text\n(.*?)^```",t,re.S|re.M)); got={c: "".join(l for l in o(c).splitlines(True) if " - OVOS - " not in l) for c in re.findall(r"^```python\n(.*?)^```",t,re.S|re.M)}; sys.exit(any(got[c]!=w for c,w in out.items()))' docs/operations.md
+see: architecture.md
+-->
 
-Backup, restore, hand-editing, and recovery for `JsonDB` on disk.
+This page covers the daily work on the store file. The records hold passwords in plain text, so protect the file and its copies.
 
-## Locating the files
-
-By default:
-
-```
-~/.local/share/hivemind-core/clients.json
-~/.local/share/hivemind-core/clients.schema_version
-```
-
-Substitute `$XDG_DATA_HOME` if set, and `<subfolder>` / `<name>` if
-configured otherwise. See [Configuration](configuration.md).
-
-## Backups
-
-The unencrypted store is a single text file. Any backup tool you
-already use works:
+## Look at the records
 
 ```bash
-# Snapshot before maintenance
-cp ~/.local/share/hivemind-core/clients.json \
-   ~/.local/share/hivemind-core/clients.json.bak.$(date +%F)
-
-# Roll into your normal rsync / restic / borg pipeline
-restic backup ~/.local/share/hivemind-core/
+cd ~/.local/share/hivemind-core
+jq -r '.[] | [.client_id, .name, .is_admin] | @tsv' clients.json
 ```
 
-**Always include both files**: `clients.json` and
-`clients.schema_version`. Restoring just the JSON file with a stale
-sentinel triggers a migration on the next open, which is harmless but
-noisy in logs. Restoring just the sentinel with the wrong JSON gives
-you incoherent state.
+```text
+1	kitchen	false
+```
 
-For the encrypted variant, the same applies. The binary file backs up
-like any other.
+`hivemind-core list-clients` shows the same clients with their access keys and passwords. It works with an encrypted store too.
 
-### Live-process backups
+## Back up and restore
 
-`JsonDB`'s `commit()` is atomic (temp-file + `os.replace`), so a backup
-taken with a live HiveMind process is safe **as long as** you copy the
-file in a single read (`cp`, not `cat > file`). Tools like `rsync`
-that handle their own atomic moves are fine.
+Copy `clients.json` and `clients.schema_version` together. An encrypted store is `clients.ejson`. A copy of a live store is complete, because the plugin replaces the file in one step.
 
-If you want a stronger guarantee (no half-written state for any
-observer, ever), stop the HiveMind process for the duration of the
-copy. The cost is whatever your client-disconnect tolerance is.
+To restore, stop hivemind-core, copy the two files back and start it again. If you have no `clients.schema_version`, delete the one in place. The plugin then runs the migration again, which is safe.
 
-## Restore
+## Edit by hand
+
+1. Stop hivemind-core.
+2. Back up the file.
+3. Edit it. The file is one JSON object with a key for each `client_id`.
+4. Check it: `python3 -m json.tool clients.json`.
+5. Start hivemind-core.
+
+Each record needs `client_id` (a number) and `api_key` (a string). The plugin moves a field that `Client` does not have into `metadata`.
+
+## Move between backends
+
+To copy a JSON store to SQLite, use hivemind-core:
 
 ```bash
-# Stop the HiveMind process first
-systemctl --user stop hivemind-core   # or however you run it
-
-# Restore both files
-cp /backup/clients.json ~/.local/share/hivemind-core/clients.json
-cp /backup/clients.schema_version ~/.local/share/hivemind-core/clients.schema_version
-
-systemctl --user start hivemind-core
+hivemind-core migrate-db
 ```
 
-If you only have the JSON file (older backup, sentinel lost), restore
-it and **delete** any stale sentinel:
+This command leaves the source in place and does not change `server.json`. Set the new `database.module`, then restart. It reads only the default `name` and `subfolder` and no password.
 
-```bash
-rm -f ~/.local/share/hivemind-core/clients.schema_version
-```
-
-On next open, `_maybe_migrate()` will see version `1` (the fallback for
-a missing sentinel), run the v1→v2 migration (no-op if the data is
-already in v2 shape), and write a fresh sentinel.
-
-## Hand-editing
-
-The unencrypted file is JSON. You can edit it directly with any editor
-or `jq`:
-
-```bash
-# Stop the process: JsonDB is single-writer
-systemctl --user stop hivemind-core
-
-# Edit
-jq '.["3"].name = "renamed-pi"' clients.json > clients.json.new
-mv clients.json.new clients.json
-
-# Or just open in $EDITOR
-$EDITOR ~/.local/share/hivemind-core/clients.json
-
-systemctl --user start hivemind-core
-```
-
-The plugin reads the file on open and reconstructs `Client` instances
-via `cast2client(...)`. Any field the dataclass knows about
-round-trips. Unknown fields are silently dropped on the next write
-(the plugin re-serialises from `client.__dict__`, not from the original
-JSON).
-
-**Required invariants:**
-
-- The file must be a valid JSON **object** (`{...}`), not an array.
-- Each value must be an object with at minimum `client_id` (int) and
-  `api_key` (str).
-- The key must be the stringified `client_id`. A mismatch
-  (key `"3"`, value `client_id: 7`) is read with the value's
-  `client_id` winning. The key is just a dict slot.
-
-If you violate these, the next `commit()` may either ignore your edit
-silently or refuse to load the file at startup. Keep a backup before
-editing.
-
-## Searching from the shell
-
-For ad-hoc queries without booting HiveMind:
-
-```bash
-# List all clients by name
-jq -r 'to_entries[] | "\(.value.client_id)\t\(.value.name)\t\(.value.api_key)"' clients.json
-
-# Find clients with a specific allowed_type
-jq 'to_entries[] | select(.value.allowed_types | contains(["recognizer_loop:utterance"])) | .value' clients.json
-
-# Show all admins
-jq 'to_entries[] | select(.value.is_admin == true) | .value.name' clients.json
-```
-
-## Recovery from corruption
-
-If the JSON file is truncated or invalid:
-
-1. **First, try the backup.** That is what backups are for.
-2. **If no backup**, try to repair the trailing braces. JSON
-   corruption usually looks like a half-written final record.
-   ```bash
-   python -m json.tool clients.json   # shows the first parse error
-   ```
-   Open in an editor, close the dangling structure, save.
-3. **If a record is unsalvageable**, delete it. A missing client is
-   recoverable (issue a new `api_key`). A corrupted DB is not.
-
-`json_database`'s `JsonStorage` is intentionally strict. It does
-**not** try to recover partial files automatically. If `commit()` ever
-encounters a write error, the existing file stays untouched (atomic
-rename only happens on success). Corruption from this layer's writes
-is therefore very rare. The usual cause is filesystem-level events
-(power loss without WAL, disk full).
-
-## Auditing schema migrations
-
-Check the current on-disk version:
-
-```bash
-cat ~/.local/share/hivemind-core/clients.schema_version
-# 2
-```
-
-To force a migration re-run (e.g. after restoring an old backup):
-
-```bash
-rm ~/.local/share/hivemind-core/clients.schema_version
-# Next process start runs _maybe_migrate() from v1
-```
-
-The migration is idempotent, so this is always safe.
-
-To verify the v2 shape on disk:
-
-```bash
-# Should be empty (no top-level legacy keys after v2)
-jq 'to_entries[] | .value | keys[]
-     | select(. == "intent_blacklist" or . == "skill_blacklist"
-              or . == "message_blacklist")' clients.json
-```
-
-If that produces output, either migration didn't run (delete the
-sentinel and restart) or a hand-edit reintroduced a legacy key (remove
-it).
-
-## Multi-environment management
-
-For dev/staging/prod separation on a single host, override
-`subfolder` or `$XDG_DATA_HOME`:
-
-```bash
-# Dev
-XDG_DATA_HOME=~/hivemind-dev hivemind-core listen
-# -> ~/hivemind-dev/hivemind-core/clients.json
-
-# Staging
-XDG_DATA_HOME=~/hivemind-staging hivemind-core listen
-# -> ~/hivemind-staging/hivemind-core/clients.json
-```
-
-For multi-host fleets, the JSON file is **not** the right vehicle.
-Pick Redis.
-
-## Migration to another backend
-
-`JsonDB` is the easiest backend to migrate **from**, because the data
-is right there as JSON:
+Do not use `migrate-db` with `--to hivemind-json-db-plugin`. It reports success and writes nothing ([HiveMind-core issue 427](https://github.com/JarbasHiveMind/HiveMind-core/issues/427)). Use this script, and change the two plugin names and their arguments for your case:
 
 ```python
-import json
-from hivemind_plugin_manager.database import Client
 from hivemind_plugin_manager import DatabaseFactory
 
-with open("clients.json") as f:
-    records = json.load(f)
-
-new_db = DatabaseFactory.create("hivemind-sqlite-db-plugin")
-for raw in records.values():
-    new_db.add_item(Client(**raw))
-new_db.commit()
+src = DatabaseFactory.create("hivemind-sqlite-db-plugin")
+dst = DatabaseFactory.create("hivemind-json-db-plugin")
+for client in src:
+    dst.add_item(client)
+dst.commit()
+print(len(src), len(dst))
 ```
 
-Then flip the `database.module` in `server.json` from
-`hivemind-json-db-plugin` to `hivemind-sqlite-db-plugin`, restart, and
-keep the JSON file as a backup until you're confident the new backend
-holds.
+Copy every record, revoked ones included. hivemind-core gives a new client the record count plus one as its `client_id`. If you leave records out, a new client can replace an old one.
+
+## Revoke a client on a running server
+
+`hivemind-core delete-client` changes the file. A running server keeps the old records in memory until it writes its own next change, for example a last-seen time. Until then it can accept the revoked key ([issue 41](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/issues/41)). Restart the server when the revoke must apply at once.
+
+A new client needs no restart: the WebSocket transport reads the file again when it sees an unknown access key.
+
+## Troubleshooting
+
+| Symptom | Cause and action |
+| :--- | :--- |
+| The database is empty and the log says `Error loading json` | The file is damaged. Stop the server and restore a backup before any write. The next write replaces the damaged file ([issue 44](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/issues/44)). |
+| `AssertionError` at start | The password does not have 16 characters. |
+| `ValueError: MAC check failed` | The password is wrong. |
+| `DatabaseNotCommitted` from `sync()` | The store file does not exist ([issue 42](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/issues/42)). |
+| `KeyError: 'hivemind-json-db-plugin' not found` | The package is not installed in the environment that runs hivemind-core. |
+| The migration runs at each start | The plugin cannot write `<name>.schema_version`. Fix the folder permissions. |
 
 ---
-[← Migration](migration.md) · [Home](README.md) · [Troubleshooting →](troubleshooting.md)
+[← Configuration](configuration.md) · [Home](index.md) · [Architecture →](architecture.md)

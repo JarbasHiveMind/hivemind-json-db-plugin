@@ -1,175 +1,73 @@
-# Architecture
+# JSON database architecture
+<!-- agent-hint
+covers: how the plugin stores records, writes them and migrates them
+source: hivemind_json_database/__init__.py, pyproject.toml
+generated: no
+verify: XDG_DATA_HOME=$(mktemp -d) XDG_CONFIG_HOME=$(mktemp -d) python3 -c 'import re,sys,json,subprocess as s; t=open(sys.argv[1]).read(); [json.loads(b) for b in re.findall(r"^```json\n(.*?)^```",t,re.S|re.M)]; o=lambda c: s.run([sys.executable,"-c",c],capture_output=True,text=True,check=True).stdout; out=dict(re.findall(r"^```python\n(.*?)^```\n\n```text\n(.*?)^```",t,re.S|re.M)); got={c: "".join(l for l in o(c).splitlines(True) if " - OVOS - " not in l) for c in re.findall(r"^```python\n(.*?)^```",t,re.S|re.M)}; sys.exit(any(got[c]!=w for c,w in out.items()))' docs/architecture.md
+see: index.md
+-->
 
-## Class hierarchy
+`JsonDB` implements the `AbstractDB` contract of [hivemind-plugin-manager](https://github.com/JarbasHiveMind/hivemind-plugin-manager) on [json_database](https://github.com/TigreGotico/json_database). Its entry point is `hivemind-json-db-plugin` in the `hivemind.database` group.
 
-```
-hivemind_plugin_manager.database.AbstractDB   (abstract)
-        │
-        └─ hivemind_json_database.JsonDB
-                │
-                └─ wraps json_database.JsonStorageXDG
-                        │  (or EncryptedJsonStorageXDG when password is set)
-                        │
-                        └─ a dict-like keyed by client_id, persisted as JSON
-```
-
-`JsonDB` is intentionally thin: ~110 lines of glue. The interesting
-behaviour lives in `json_database.JsonStorage` (the dict-like + atomic
-write) and the `AbstractDB` contract.
-
-## On-disk layout
-
-Two files per database under the XDG path
-(`$XDG_DATA_HOME/<subfolder>/`):
-
-| File | Purpose |
-|---|---|
-| `<name>.json` | The store. A JSON object keyed by client_id (stringified on disk). |
-| `<name>.schema_version` | Out-of-band sentinel: one ASCII integer ("2") marking the current schema version. |
-
-The encrypted variant replaces `<name>.json` with a binary AES-GCM blob
-of the same logical content. `<name>.schema_version` stays plaintext.
-
-### Record shape
-
-Each value in the JSON object is the serialised form of a
-`hivemind_plugin_manager.database.Client`. After v2 migration:
+## Record format
 
 ```json
 {
   "1": {
-    "client_id": 1,
-    "api_key": "abc-123",
-    "name": "kitchen-pi",
-    "description": "",
-    "is_admin": false,
-    "last_seen": 1716120000.0,
-    "allowed_types": ["recognizer_loop:utterance"],
-    "crypto_key": null,
-    "password": null,
+    "allowed_types": ["ovos.utterance.handle"],
+    "api_key": "hall-key",
     "can_broadcast": true,
     "can_escalate": true,
     "can_propagate": true,
-    "metadata": {
-      "skill_blacklist": ["weather.skill"],
-      "intent_blacklist": ["weather:WeatherIntent"]
-    }
-  },
-  "2": { ... }
+    "client_id": 1,
+    "description": "",
+    "is_admin": false,
+    "last_seen": -1,
+    "metadata": {},
+    "name": "hall",
+    "password": null
+  }
 }
 ```
 
-The keys (`"1"`, `"2"`) are `client_id` as strings. JSON has no
-integer keys, so this round-trip is unavoidable. Reads coerce back to
-int via `Client.__post_init__`.
+The record is the `Client` object. hivemind-core also puts key material for a client in `metadata`, for example a derived Noise PSK.
 
-## Schema-less round-trip
+## Reads
 
-`JsonDB.add_item` stores `copy.deepcopy(client.__dict__)` keyed by
-`client.client_id`. The deep copy is intentional. See [Aliasing
-semantics](#aliasing-semantics) below.
+The plugin loads the whole file into memory. `search_by_value("client_id", x)` is a direct lookup. A search on another field looks at each record.
 
-Because the store is the dict's `__dict__`, it is **schema-less from
-the plugin's perspective**: whatever fields are on `Client`,
-`JsonStorageXDG` persists. When upstream `hivemind-plugin-manager` adds
-a new field, the JSON file picks it up transparently without changes
-here.
+## Writes
 
-The flip side: removed fields linger on disk until either re-saved
-without them, or explicitly purged by a `migrate()` step. This is the
-mechanism the v2 migration uses to retire the legacy blacklist fields.
+`add_item` changes memory only. `commit()` writes the file:
 
-## Read paths
+1. It takes the store lock and reads the file again.
+2. For each record that this instance changed, it keeps the changed fields and takes the other fields from the file.
+3. It writes a temporary file and renames it over the store, so a reader never sees half a file.
 
-Both `search_by_value` and `__iter__` go through `cast2client(...)`
-from `hivemind_plugin_manager.database` rather than calling
-`Client.deserialize` directly. `cast2client` is the more permissive of
-the two: it passes through `None`, existing `Client` instances, and
-lists, only falling through to `Client.deserialize` for strings and
-dicts. Using it on both read paths keeps iteration tolerant of
-unexpected record shapes (e.g. a `Client` instance somehow ending up in
-storage during in-process mutation).
+A `commit()` with no change writes nothing. A new store file has mode `0600`, and a write keeps the mode of an existing file. A record that another process removed from the file is written back.
 
-`search_by_value("client_id", X)` is a direct `dict.get(X)` lookup, which is
-O(1). Every other key falls back to a linear scan over `dict.values()`,
-which is O(n). For workloads that need indexed lookups on arbitrary fields,
-this plugin is the wrong choice. See [Comparison](comparison.md).
+Two processes that add a client at the same time can choose the same `client_id`.
 
-## Aliasing semantics
+## Schema migration
 
-`Client` carries several mutable fields: `metadata: Dict`,
-`allowed_types: List[str]`, and (until v2) the legacy
-`intent_blacklist` / `skill_blacklist` lists. A naïve
-`dict(client.__dict__)` would shallow-copy the top-level dict but
-share its values, meaning:
+At start, the plugin compares `<name>.schema_version` with the schema version of hivemind-plugin-manager, which is `2`. When the file is older or missing, the plugin migrates the records and writes the version file.
 
-```python
-client = Client(client_id=1, api_key="k", metadata={"v": "before"})
-db.add_item(client)
-client.metadata["v"] = "after"   # mutate the same dict the store holds
-db.commit()
-# Stored record now reflects the post-add mutation: silent corruption.
-```
+The step from version 1 to version 2 moves `intent_blacklist` and `skill_blacklist` into `metadata` and keeps a value that is there already. It removes `message_blacklist`. A second run changes nothing.
 
-The plugin defends against this by `copy.deepcopy(client.__dict__)` on
-insert. A symmetric copy on read would be redundant: `cast2client`
-deserialises through `Client(**dict)`, which (because of the dataclass
-default factories) creates fresh list/dict instances anyway.
+## Methods
 
-The cost is one deepcopy per `add_item`. For Client records this takes
-microseconds, not measurable against the JSON write itself.
-
-## Writes and atomicity
-
-`add_item` is memory-only. The first persistence point is `commit()`,
-which calls `JsonStorageXDG.store()`. That helper:
-
-1. Writes the new JSON to a temp file in the same directory.
-2. `os.replace`s the temp file over the real file.
-
-`os.replace` is atomic on the same filesystem (POSIX `rename(2)`), so
-readers either see the old or new version, never a partial write. A
-crash between (1) and (2) leaves the old file intact and orphans the
-temp file (`combo_lock` cleans up stale temps on next open).
-
-The schema-version sentinel is written separately, without atomic
-rename. If the process dies between the migration's `_db.store()` and
-`_write_schema_version()`, the disk has v2-shape data but a v1
-sentinel. On next open, `migrate()` runs again, finds no legacy keys,
-and exits cleanly. Idempotent by construction.
-
-## Sentinel-file rationale
-
-Schema version could have been stored inside the JSON object under a
-reserved key (e.g. `__schema_version__`). The sentinel-file approach
-was chosen instead because:
-
-- `__iter__`, `__len__`, and `search_by_value` would each need to
-  filter out the reserved key, in three places, forever.
-- The store's dict shape stays purely `client_id -> Client record`.
-- A two-line read function is cheaper than three filter sites.
-- For the encrypted variant, the sentinel stays plaintext, so operators
-  can `cat` it for debugging without needing the password.
-
-The trade-off: one extra small file per database. Negligible.
-
-## Why JSON?
-
-JSON is a deliberate choice, not an accident:
-
-- **Operability.** Operators can read, grep, and diff the database
-  with stock Unix tools. Bug reports can include a redacted copy
-  pasted into an issue.
-- **Recoverability.** A truncated or corrupted line can be fixed by
-  hand. A missing field can be added without a schema migration tool.
-- **VCS-friendly.** The file diffs cleanly. For static fleets (e.g.
-  five HiveMind clients you provisioned once), it's reasonable to
-  commit the DB to git.
-- **Dependency-light.** No `sqlite3` C lib, no Redis daemon. Useful
-  for minimal containers and CI.
-
-The drawbacks (whole-file rewrites, linear search, single-writer) are
-all consequences of the same choice. When they bite, switch backends.
+| Method | Behaviour |
+| :--- | :--- |
+| `add_item(client)` | Stores a deep copy of the record under `client_id`. Returns `True`. |
+| `delete_item(client)` | Replaces the record with a revoked record (`api_key="revoked"`). The id is not used again. |
+| `update_item(client)` | Same as `add_item`. |
+| `replace_item(old, new)` | Revokes `old`, then adds `new`. |
+| `search_by_value(key, value)` | Returns the records with an exact match, revoked ones included. |
+| `get_client_by_id`, `get_client_by_api_key` | Return one client or `None`. |
+| `len(db)`, iteration | Count and list all records, revoked ones included. |
+| `sync()` | Reads the file again and drops changes without a commit. |
+| `commit()` | Writes the changes. Returns `False` and logs the error if the write fails. |
+| `migrate(from_version)` | Runs the schema migration. The constructor calls it. |
 
 ---
-[← Configuration](configuration.md) · [Home](README.md) · [API Reference →](api-reference.md)
+[← Operations](operations.md) · [Home](index.md)
