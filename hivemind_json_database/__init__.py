@@ -1,6 +1,8 @@
 import copy
 import json
 import os
+import threading
+import weakref
 from tempfile import mkstemp
 from hivemind_plugin_manager.database import Client, AbstractDB, cast2client
 from ovos_utils.log import LOG
@@ -8,6 +10,7 @@ from ovos_utils.xdg_utils import xdg_data_home
 from typing import Union, Iterable, List, Optional
 from json_database import JsonStorageXDG, EncryptedJsonStorageXDG
 from json_database.crypto import decrypt_from_json, encrypt_as_json
+from json_database.utils import load_commented_json
 from dataclasses import dataclass
 
 
@@ -19,17 +22,76 @@ class JsonDB(AbstractDB):
     password: Optional[str] = None
 
     def __post_init__(self):
-        if self.password:
-            self._db = EncryptedJsonStorageXDG(encrypt_key=self.password,
-                                               name=self.name,
-                                               subfolder=self.subfolder,
-                                               xdg_folder=xdg_data_home())
-        else:
-            self._db = JsonStorageXDG(self.name,
-                                      subfolder=self.subfolder,
-                                      xdg_folder=xdg_data_home())
+        # guards the in-memory records and the bookkeeping below, because a
+        # lookup can replace them when the file changes
+        self._lock = threading.RLock()
+        self._dirty = set()
+        self._baseline = {}
+        # id() of a live handed-out Client -> the record it was built from
+        self._handed_out = {}
+        extension = "ejson" if self.password else "json"
+        try:
+            if self.password:
+                self._db = EncryptedJsonStorageXDG(encrypt_key=self.password,
+                                                   name=self.name,
+                                                   subfolder=self.subfolder,
+                                                   xdg_folder=xdg_data_home(),
+                                                   extension=extension)
+            else:
+                self._db = JsonStorageXDG(self.name,
+                                          subfolder=self.subfolder,
+                                          xdg_folder=xdg_data_home(),
+                                          extension=extension)
+        except (LookupError, TypeError, ValueError) as e:
+            path = os.path.join(xdg_data_home(), self.subfolder,
+                                f"{self.name}.{extension}")
+            raise ValueError(
+                f"cannot read the client store {path}: the file is damaged"
+                f"{' or the password is wrong' if self.password else ''}. "
+                f"The file was not changed.") from e
         LOG.debug(f"json database path: {self._db.path}")
+        with self._db.lock:
+            self._file_state = self._stat_store()
+            records = self._read_store_locked()  # raises on a damaged file
+        self._db.clear()
+        self._db.update(records)
         self._maybe_migrate()
+
+    def _stat_store(self) -> Optional[tuple]:
+        """Identity of the store file contents, ``None`` when it is missing."""
+        try:
+            st = os.stat(self._db.path)
+        except OSError:
+            return None
+        return st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+    def _refresh_records(self) -> None:
+        """Load the store file again if another process changed it.
+
+        Every read calls this, so a client that ``hivemind-core
+        delete-client`` revokes is refused at the next lookup. An unchanged
+        file costs one ``stat``. While the file is damaged no client is
+        found, because the records in memory can hold a revoked key.
+        """
+        if self._stat_store() == self._file_state:
+            return
+        with self._db.lock:
+            self._file_state = self._stat_store()
+            try:
+                records = self._read_store_locked()
+            except ValueError as e:
+                LOG.error(f"No client is accepted until this is repaired: {e}")
+                records = {}
+        for cid in self._dirty:
+            on_disk = records.get(cid)
+            if on_disk is None:
+                records[cid] = self._db[cid]
+            else:
+                records[cid] = self._merge_record(
+                    self._db[cid], self._baseline[cid], on_disk)
+                self._baseline[cid] = on_disk
+        self._db.clear()
+        self._db.update(records)
 
     def _schema_version_path(self) -> str:
         """Sibling file next to the JSON store, kept out-of-band so the
@@ -65,8 +127,6 @@ class JsonDB(AbstractDB):
             LOG.info("JsonDB: migrating schema v%d -> v%d", stored, target)
             self.migrate(from_version=stored)
             self._write_schema_version(target)
-        self._dirty = set()
-        self._baseline = {}
 
     def migrate(self, from_version: int) -> None:
         """Migrate stored client records to the current ``SCHEMA_VERSION``.
@@ -119,9 +179,11 @@ class JsonDB(AbstractDB):
 
     def sync(self):
         """update db from disk if needed"""
-        self._dirty.clear()
-        self._baseline.clear()
-        self._db.reload()
+        with self._lock:
+            self._dirty.clear()
+            self._baseline.clear()
+            self._file_state = ()  # equals no stat result: always read
+            self._refresh_records()
 
     def add_item(self, client: Client) -> bool:
         """
@@ -139,12 +201,21 @@ class JsonDB(AbstractDB):
         # on the next commit. Snapshot once on insert.
         client_data = copy.deepcopy(client.__dict__)
         cid = str(client.client_id)
-        if cid not in self._dirty and cid not in self._baseline:
-            # first change to this record since the last commit: keep the
-            # pre-change copy as the merge baseline
-            self._baseline[cid] = copy.deepcopy(self._db.get(cid))
-        self._db[cid] = client_data
-        self._dirty.add(cid)
+        with self._lock:
+            current = self._db.get(cid)
+            if cid not in self._dirty:
+                # first change to this record since the last commit: keep the
+                # pre-change record as the merge baseline
+                self._baseline[cid] = current
+                self._dirty.add(cid)
+            # The caller can hold a Client from before a change by another
+            # process. Take only the fields the caller changed, or an update
+            # of last_seen would restore a revoked key.
+            handed_out = self._handed_out.get(id(client))
+            if handed_out is not None:
+                self._handed_out[id(client)] = client_data
+            self._db[cid] = self._merge_record(
+                client_data, handed_out if current else None, current)
         return True
 
     def search_by_value(self, key: str, val: Union[str, bool, int, float]) -> List[Client]:
@@ -158,31 +229,26 @@ class JsonDB(AbstractDB):
         Returns:
             A list of clients that match the search criteria.
         """
-        res = []
-        if key == "client_id":
-            v = self._db.get(str(val))
-            if v:
-                res.append(self._hand_out(str(val), v))
-        else:
-            for client_id, client in self._db.items():
-                v = client.get(key)
-                if v == val:
-                    res.append(self._hand_out(client_id, client))
-        return res
+        with self._lock:
+            self._refresh_records()
+            if key == "client_id":
+                v = self._db.get(str(val))
+                return [self._hand_out(v)] if v else []
+            return [self._hand_out(client) for client in self._db.values()
+                    if client.get(key) == val]
 
-    def _hand_out(self, client_id: str, record: dict) -> Client:
-        """Build a Client from a stored record and remember the record as
-        the merge baseline for that client_id.
+    def _hand_out(self, record: dict) -> Client:
+        """Build a Client from a stored record and remember that record.
 
-        cast2client keeps references to the stored lists and dicts, so a
-        caller mutating what it got back changes the in-memory store in
-        place. Recording the untouched copy here lets commit() tell the
-        fields this instance changed from the fields another instance may
-        have advanced.
+        ``add_item`` compares the two, to tell the fields the caller changed
+        from the fields another instance changed after this lookup. The
+        Client gets its own copy, so a caller that mutates it in place does
+        not change the store.
         """
-        if client_id not in self._dirty:
-            self._baseline[client_id] = copy.deepcopy(record)
-        return cast2client(record)
+        client = cast2client(copy.deepcopy(record))
+        self._handed_out[id(client)] = record
+        weakref.finalize(client, self._handed_out.pop, id(client), None)
+        return client
 
     def __len__(self) -> int:
         """
@@ -191,7 +257,9 @@ class JsonDB(AbstractDB):
         Returns:
             The number of clients in the database.
         """
-        return len(self._db)
+        with self._lock:
+            self._refresh_records()
+            return len(self._db)
 
     def __iter__(self) -> Iterable['Client']:
         """
@@ -199,17 +267,17 @@ class JsonDB(AbstractDB):
 
         Every record goes out through ``_hand_out``, the same path
         ``search_by_value`` uses, so a caller that mutates what it got back
-        and then calls ``update_item`` has a pre-change baseline. Without it
-        the baseline is taken from the already-mutated record, the merge
-        reads the change as untouched, and the on-disk value wins: the
-        ``allow-msg`` CLI resolves its client by iterating, so its grant was
-        written nowhere.
+        and then calls ``update_item`` has its change written. The
+        ``allow-msg`` CLI resolves its client by iterating.
 
         Returns:
             An iterator over the clients in the database.
         """
-        for client_id, item in list(self._db.items()):
-            yield self._hand_out(str(client_id), item)
+        with self._lock:
+            self._refresh_records()
+            records = list(self._db.values())
+        for record in records:
+            yield self._hand_out(record)
 
     @staticmethod
     def _merge_record(mine, baseline, disk_rec):
@@ -244,7 +312,15 @@ class JsonDB(AbstractDB):
 
         The whole write holds the store lock, so no other consumer can
         commit between the re-read and the write.
+
+        A store file that cannot be read is never overwritten: the commit
+        fails, returns ``False`` and leaves the file as it is.
         """
+        with self._lock:
+            return self._commit_locked()
+
+    def _commit_locked(self) -> bool:
+        """The body of ``commit``, with the in-memory records guarded."""
         try:
             baselines = {cid: self._baseline.get(cid) for cid in self._dirty}
             mine = {cid: dict(self._db[cid])
@@ -258,64 +334,66 @@ class JsonDB(AbstractDB):
             merged = {cid: self._merge_record(rec, baselines.get(cid), None)
                       for cid, rec in mine.items()}
             with self._db.lock:
-                disk = self._read_disk_locked()
-                if disk is not None:
-                    for cid, rec in merged.items():
-                        if cid in disk:
-                            merged[cid] = self._merge_record(
-                                rec, baselines.get(cid), disk.get(cid))
-                        else:
-                            # a record no longer present in the store file
-                            # has no baseline: write the full record this
-                            # instance holds, never a partial merge
-                            baseline_here = baselines.get(cid)
-                            if baseline_here is not None:
-                                full = copy.deepcopy(rec)
-                                full.update({
-                                    k: v for k, v in
-                                    (baselines[cid] or {}).items()
-                                    if k not in full
-                                })
-                                merged[cid] = full
-                    disk.update(merged)
-                    self._db.clear()
-                    self._db.update(disk)
-                payload = self._serialize(
-                    disk if disk is not None else dict(self._db))
+                disk = self._read_store_locked()
+                for cid, rec in merged.items():
+                    if cid in disk:
+                        merged[cid] = self._merge_record(
+                            rec, baselines.get(cid), disk.get(cid))
+                    else:
+                        # a record no longer present in the store file
+                        # has no baseline: write the full record this
+                        # instance holds, never a partial merge
+                        baseline_here = baselines.get(cid)
+                        if baseline_here is not None:
+                            full = copy.deepcopy(rec)
+                            full.update({
+                                k: v for k, v in
+                                (baselines[cid] or {}).items()
+                                if k not in full
+                            })
+                            merged[cid] = full
+                disk.update(merged)
+                self._db.clear()
+                self._db.update(disk)
                 # write under the same lock hold, atomic; the store lock is
                 # not reentrant, store() cannot be called while it is held
-                self._atomic_write_locked(payload)
+                self._atomic_write_locked(self._serialize(disk))
+                self._file_state = self._stat_store()
             return True
         except Exception as e:
             LOG.error(f"Failed to save {self._db.path} - {e}")
             return False
 
-    def _read_disk_locked(self) -> Optional[dict]:
+    def _read_store_locked(self) -> dict:
         """Read the store file while the store lock is held.
 
         Returns the plain records. An encrypted store is decrypted here,
-        so the merge sees the same shape the in-memory dict has. Returns
-        ``None`` when the file exists but cannot be read or decrypted;
-        the caller then keeps the in-memory dict, which is the behaviour
-        before this change on an unreadable file.
+        so the merge sees the same shape the in-memory dict has. A missing
+        or empty file holds no records.
+
+        Raises:
+            ValueError: the file has contents that are not a client store
+                this instance can read. The message names the file.
         """
-        if not os.path.isfile(self._db.path):
-            return {}
+        path = self._db.path
         try:
-            with open(self._db.path, "r", encoding="utf-8") as f:
-                raw = json.load(f) or {}
-        except (ValueError, OSError) as e:
-            LOG.warning("JsonDB: cannot re-read %s before commit: %s",
-                        self._db.path, e)
-            return None
-        if not self.password or not raw:
-            return raw
-        try:
-            return json.loads(decrypt_from_json(self.password, raw))
-        except Exception as e:
-            LOG.warning("JsonDB: cannot decrypt %s before commit: %s",
-                        self._db.path, e)
-            return None
+            if not os.path.isfile(path) or not os.path.getsize(path):
+                return {}
+            records = load_commented_json(path)
+            if self.password and records:
+                records = json.loads(decrypt_from_json(self.password, records))
+        except (LookupError, OSError, TypeError, ValueError) as e:
+            raise ValueError(
+                f"cannot read the client store {path}: {e!r}. The file was "
+                f"not changed. Repair it, restore a backup, or move it away "
+                f"to start with no clients.") from e
+        if not isinstance(records, dict) or \
+                not all(isinstance(r, dict) for r in records.values()):
+            raise ValueError(
+                f"cannot read the client store {path}: it does not hold "
+                f"client records. If it is encrypted, set the password. "
+                f"The file was not changed.")
+        return records
 
     def _serialize(self, records: dict) -> str:
         """Serialize the records the same way the storage class does.
