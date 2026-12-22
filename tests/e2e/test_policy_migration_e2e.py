@@ -187,3 +187,39 @@ def test_migrated_skill_blacklist_reaches_session():
     finally:
         b.stop_all()
         patcher.stop()
+
+
+def test_connected_client_is_denied_after_a_revoke(tmp_path, monkeypatch):
+    """``hivemind-core delete-client`` runs in another process. A client that
+    is connected at that time must not reach the agent any more."""
+    monkeypatch.setattr("hivemind_json_database.xdg_data_home",
+                        lambda: str(tmp_path))
+    config = {"module": _JSON_PLUGIN, _JSON_PLUGIN: {"name": "clients"}}
+    topic = "recognizer_loop:utterance"
+    b = TopologyBuilder()
+    m = b.add_master("M0", db=_HivescopeDBAdapter(ClientDatabase(config=config)),
+                     require_crypto=False)
+    s = b.add_satellite("S0", upstream=m, is_admin=False, allowed_types=[topic])
+    b.start_all()
+    try:
+        seen = []
+        m.agent_protocol.bus.on(
+            topic, lambda msg: seen.append(msg.data["utterances"][0]))
+
+        def say(text):
+            s.send(HiveMessage(HiveMessageType.BUS, payload=Message(
+                topic, {"utterances": [text]})))
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline and text not in seen:
+                time.sleep(0.02)
+
+        say("before")
+        assert seen == ["before"]
+
+        with ClientDatabase(config=config) as cli:
+            assert cli.delete_client(s.identity.access_key)
+        time.sleep(5.5)  # hivemind-core reads the row again after 5 seconds
+        say("after")
+        assert seen == ["before"]
+    finally:
+        b.stop_all()
