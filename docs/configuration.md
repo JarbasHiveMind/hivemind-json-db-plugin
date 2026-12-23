@@ -25,19 +25,21 @@ This page tells you how to select the backend, where it puts the file and how to
 
 Put this block in `~/.config/hivemind-core/server.json`, then restart hivemind-core. `hpm set database hivemind-json-db-plugin` sets `database.module` for you.
 
+hivemind-core gives the keys of the `hivemind-json-db-plugin` block to the plugin as parameters. Put only the parameters of the next table there.
+
 ## Parameters
 
 | Parameter | Default | Effect |
 | :--- | :--- | :--- |
 | `name` | `"clients"` | File name without the extension. |
 | `subfolder` | `"hivemind-core"` | Folder below `$XDG_DATA_HOME`. |
-| `password` | `None` | Encrypts the store. It must have exactly 16 characters. |
+| `password` | `None` | A value that is not empty encrypts the store. It must have exactly 16 ASCII characters. |
 
 ## Paths
 
 The store is `$XDG_DATA_HOME/<subfolder>/<name>.json`. When `XDG_DATA_HOME` is not set, the root is `~/.local/share`. A second file, `<name>.schema_version`, holds the schema version.
 
-To move the store, set `XDG_DATA_HOME` for the process, or change `subfolder`. For another location, put a symlink at the store path. The plugin writes through the link and keeps it.
+To move the store, set `XDG_DATA_HOME` for the server and for each `hivemind-core` command, or change `subfolder`. For another location, put a symlink at the store path. The plugin writes through the link and keeps it.
 
 Give two servers on one host different `name` or `subfolder` values.
 
@@ -55,12 +57,12 @@ Give two servers on one host different `name` or `subfolder` values.
 }
 ```
 
-Replace the password with your own 16 characters. A password of another length raises an `AssertionError` with no message ([issue 43](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/issues/43)).
+Replace the password with your own 16 ASCII characters. A password of another length raises an `AssertionError` with no message ([issue 43](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/issues/43)).
 
 - The encrypted store is `<name>.ejson`, not `<name>.json`. It is a JSON object with `ciphertext`, `tag` and `nonce` fields.
 - The cipher is AES-GCM with the 16-character key, on zlib-compressed data.
 - A password on an existing installation opens an empty `<name>.ejson`. It does not read or remove `<name>.json`. [Operations](operations.md#move-between-backends) shows how to copy the records.
-- A wrong password makes the plugin fail at start with `ValueError: MAC check failed`.
+- With a wrong password, the plugin fails at start with a `RuntimeError` that names the file. The file does not change.
 - You cannot recover a lost password, and you cannot change the password in place.
 - `server.json` holds the password. Restrict who can read that file.
 

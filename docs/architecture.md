@@ -7,7 +7,7 @@ verify: XDG_DATA_HOME=$(mktemp -d) XDG_CONFIG_HOME=$(mktemp -d) python3 -c 'impo
 see: index.md
 -->
 
-`JsonDB` implements the `AbstractDB` contract of [hivemind-plugin-manager](https://github.com/JarbasHiveMind/hivemind-plugin-manager) on [json_database](https://github.com/TigreGotico/json_database). Its entry point is `hivemind-json-db-plugin` in the `hivemind.database` group.
+`JsonDB` implements the `AbstractDB` contract of [hivemind-plugin-manager](https://github.com/JarbasHiveMind/hivemind-plugin-manager) on [json_database](https://github.com/TigreGotico/json_database). Its class is `hivemind_json_database.JsonDB`. Its entry point is `hivemind-json-db-plugin` in the `hivemind.database` group.
 
 ## Record format
 
@@ -36,6 +36,10 @@ The record is the `Client` object. hivemind-core also puts key material for a cl
 
 The plugin loads the whole file into memory. `search_by_value("client_id", x)` is a direct lookup. A search on another field looks at each record.
 
+Each lookup, count and iteration first checks the inode, the size and the times of the file. When one of them changed, the plugin reads the file again and keeps the changes that are not committed. A missing file reads as an empty store.
+
+A damaged file raises `RuntimeError`, at start and at each lookup. An empty result would tell a client that its key is invalid.
+
 ## Writes
 
 `add_item` changes memory only. `commit()` writes the file:
@@ -44,13 +48,17 @@ The plugin loads the whole file into memory. `search_by_value("client_id", x)` i
 2. For each record that this instance changed, it keeps the changed fields and takes the other fields from the file.
 3. It writes a temporary file and renames it over the store, so a reader never sees half a file.
 
-A `commit()` with no change writes nothing. A new store file has mode `0600`, and a write keeps the mode of an existing file. A record that another process removed from the file is written back.
+A `commit()` with no change writes nothing. A store file that the plugin creates has mode `0600`, and a write keeps the mode of an existing file. If another process removed a record that this instance changed, `commit()` writes the record back.
 
-Two processes that add a client at the same time can choose the same `client_id`.
+You can read a `Client`, and then another process can change its record. When you pass the same object to `add_item`, it writes only the fields that you changed. An update of `last_seen` thus does not restore a revoked key.
+
+When `commit()` fails, it returns `False`, logs the error and drops the changes. Make the changes again.
+
+Two processes that add a client at the same time can choose the same `client_id`. One record then replaces the other.
 
 ## Schema migration
 
-At start, the plugin compares `<name>.schema_version` with the schema version of hivemind-plugin-manager, which is `2`. When the file is older or missing, the plugin migrates the records and writes the version file.
+At start, the plugin compares the number in `<name>.schema_version` with the schema version of hivemind-plugin-manager, which is `2`. When the number is lower, or the file is missing, the plugin migrates the records and writes the version file.
 
 The step from version 1 to version 2 moves `intent_blacklist` and `skill_blacklist` into `metadata` and keeps a value that is there already. It removes `message_blacklist`. A second run changes nothing.
 
@@ -58,14 +66,14 @@ The step from version 1 to version 2 moves `intent_blacklist` and `skill_blackli
 
 | Method | Behaviour |
 | :--- | :--- |
-| `add_item(client)` | Stores a deep copy of the record under `client_id`. Returns `True`. |
+| `add_item(client)` | Puts a deep copy of the record in memory under `client_id`. Returns `False` when the file is damaged, else `True`. |
 | `delete_item(client)` | Replaces the record with a revoked record (`api_key="revoked"`). The id is not used again. |
 | `update_item(client)` | Same as `add_item`. |
 | `replace_item(old, new)` | Revokes `old`, then adds `new`. |
 | `search_by_value(key, value)` | Returns the records with an exact match, revoked ones included. |
 | `get_client_by_id`, `get_client_by_api_key` | Return one client or `None`. |
 | `len(db)`, iteration | Count and list all records, revoked ones included. |
-| `sync()` | Reads the file again and drops changes without a commit. |
+| `sync()` | Writes the pending changes, then reads the file again. Raises `RuntimeError` when it cannot. |
 | `commit()` | Writes the changes. Returns `False` and logs the error if the write fails. |
 | `migrate(from_version)` | Runs the schema migration. The constructor calls it. |
 

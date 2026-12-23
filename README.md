@@ -11,23 +11,29 @@ A client database for [hivemind-core](https://github.com/JarbasHiveMind/HiveMind
 
 ## Install
 
+A prerelease of hivemind-core installs this plugin as a dependency. To install or upgrade the plugin alone:
+
 ```bash
-uv pip install --prerelease=allow hivemind-json-db-plugin
+uv pip install -U --prerelease=allow hivemind-json-db-plugin
 ```
 
-hivemind-core needs Python 3.11 or later.
+These pages describe version 0.0.8a1 or later. hivemind-core needs Python 3.11 or later.
 
 ## Quickstart
 
 ```bash
+uv venv
+. .venv/bin/activate
 uv pip install --prerelease=allow hivemind-core hivemind-json-db-plugin
 hpm set database hivemind-json-db-plugin
 hivemind-core add-client --name kitchen --access-key kitchen-key \
-  --password "correct horse battery staple" --allow ovos.utterance.handle
+  --password "correct horse battery staple" \
+  --allow ovos.utterance.handle --allow recognizer_loop:utterance
 ```
 
+On an empty store, `add-client` prints:
+
 ```text
-Set HiveMindPluginTypes.DATABASE to hivemind-json-db-plugin.
 Database backend: JsonDB
 Credentials added to database!
 
@@ -36,10 +42,14 @@ Admin Privileges: False
 Friendly Name: kitchen
 Access Key: kitchen-key
 Password: correct horse battery staple
-Allowed Message Types: ovos.utterance.handle
+Allowed Message Types: ovos.utterance.handle, recognizer_loop:utterance
 ```
 
 The commands also print log lines. The output here leaves them out.
+
+A client can send only the bus message types that you allow. The type that the client sends must be in the list.
+
+`hivemind-core listen` starts the server. The server needs an agent that answers the messages: see [Install and run a server](https://github.com/JarbasHiveMind/HiveMind-core/blob/dev/docs/install-and-run.md).
 
 `hpm set` writes the choice to `~/.config/hivemind-core/server.json`. You can also write it by hand:
 
@@ -55,9 +65,9 @@ The commands also print log lines. The output here leaves them out.
 }
 ```
 
-Restart hivemind-core after you change the backend. The records are in `~/.local/share/hivemind-core/clients.json`.
+Restart hivemind-core after you change the backend. The records are in `~/.local/share/hivemind-core/clients.json`. A change of backend does not move the records: see [Move between backends](docs/operations.md#move-between-backends).
 
-hivemind-core uses SQLite when you select no backend and no `clients.json` exists.
+When `server.json` names no backend, hivemind-core uses this one only if `clients.json` exists and `clients.db` does not. In all other cases it uses SQLite.
 
 ## Documentation
 
@@ -65,8 +75,9 @@ hivemind-core uses SQLite when you select no backend and no `clients.json` exist
 | :--- | :--- |
 | [Overview](docs/index.md) | A Python example and a comparison of the three database backends |
 | [Configuration](docs/configuration.md) | Parameters, file paths and encryption |
-| [Operations](docs/operations.md) | Backup, restore, edits, moves between backends and troubleshooting |
-| [Architecture](docs/architecture.md) | Record format, `commit()` behaviour, schema migration and methods |
+| [Operations](docs/operations.md) | Backup, restore, repair, moves between backends, revokes and troubleshooting |
+| [Architecture](docs/architecture.md) | Record format, read and write behaviour, schema migration and methods |
+| [HiveMind community docs: databases](https://jarbashivemind.github.io/HiveMind-community-docs/concepts/databases/) | The database backends in the context of a HiveMind server |
 
 ## License
 

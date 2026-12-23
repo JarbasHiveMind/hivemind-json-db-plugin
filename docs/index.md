@@ -14,8 +14,12 @@ The default file is `~/.local/share/hivemind-core/clients.json`.
 ## Quickstart
 
 ```bash
+uv venv
+. .venv/bin/activate
 uv pip install --prerelease=allow hivemind-json-db-plugin
 ```
+
+The example writes its records to `example.json` in the data folder.
 
 ```python
 from hivemind_plugin_manager import DatabaseFactory
@@ -41,15 +45,15 @@ None
 revoked 1
 ```
 
-The commands also print log lines. The output here leaves them out.
+The example can also print log lines. The output here leaves them out.
 
 ## Pages
 
 | Page | What you get there |
 | :--- | :--- |
 | [Configuration](configuration.md) | Select the backend, set paths and encryption |
-| [Operations](operations.md) | Back up, restore, edit, move and repair the store |
-| [Architecture](architecture.md) | Record format, write behaviour, migration and methods |
+| [Operations](operations.md) | Back up, restore, repair and move the store, and revoke a client |
+| [Architecture](architecture.md) | Record format, read and write behaviour, migration and methods |
 
 ## Which database backend
 
@@ -59,6 +63,8 @@ The commands also print log lines. The output here leaves them out.
 | `database.module` | `hivemind-json-db-plugin` | `hivemind-sqlite-db-plugin` | `hivemind-redis-db-plugin` |
 | Storage | one JSON file | one SQLite file | a Redis server or cluster |
 | Encryption at rest | optional, password of 16 characters | optional, SQLCipher | none in the plugin |
-| A revoke from another process reaches a running server | at its next commit or sync | at the next lookup | at the next lookup, unless the in-process cache is on |
+| A revoke from another process reaches a running server | at the next lookup | at the next lookup | at the next lookup, unless the in-process cache is on |
 | Default in hivemind-core | only when `clients.json` exists and `clients.db` does not | yes | no |
+
+For a connected client, hivemind-core reads the record again after 5 seconds. A revoke applies to the messages that come after that time. For this, use `hivemind-json-db-plugin` 0.0.8a1 or later. Use `hivemind-redis-database` 0.1.3a1 or later: an earlier release keeps the message types of a revoked client.
 
