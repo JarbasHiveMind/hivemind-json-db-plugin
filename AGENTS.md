@@ -27,7 +27,8 @@ The `allow-msg` test runs the `hivemind-core` command that it finds on `PATH`.
 - hivemind-core resolves access keys through this class on each connection. A
   lookup that finds no client returns an empty result. A damaged or unreadable
   store raises, at start and at a lookup. "Not found" tells a satellite that its
-  key is invalid. Never return a default or permissive record.
+  key is invalid. A missing or zero-byte file is an empty store. Never return a
+  default or permissive record.
 - The records are cached in memory. Each read calls `_refresh_records`, which
   reads the file again when it changes, so a revoke by another process applies
   at the next lookup. Each read path must call it.

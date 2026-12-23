@@ -51,7 +51,7 @@ A client can send only the bus message types that you allow. The type that the c
 
 `hivemind-core listen` starts the server. The server needs an agent that answers the messages: see [Install and run a server](https://github.com/JarbasHiveMind/HiveMind-core/blob/dev/docs/install-and-run.md).
 
-`hpm set` writes the choice to `~/.config/hivemind-core/server.json`. You can also write it by hand:
+`hpm set` writes the choice to `~/.config/hivemind-core/server.json`. If the file does not exist, the command also writes default `agent_protocol`, `binary_protocol` and `network_protocol` blocks. You can also write the `database` block by hand:
 
 ```json
 {

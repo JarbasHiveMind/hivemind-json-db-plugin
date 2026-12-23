@@ -54,9 +54,9 @@ Each record needs `client_id` (an integer) and `api_key` (a string). The `client
 
 ## Repair a damaged store
 
-The plugin does not start with a damaged store, and it does not overwrite the file. A running server raises an error at each lookup until the file is good again.
+The plugin does not start with a damaged store, and it does not overwrite the file. A running server raises an error at each lookup until the file is good again. A file of zero bytes is an exception: the plugin reads it as an empty store, and the next change writes over it.
 
-Stop hivemind-core before you work on the file. A running server reads a missing file as an empty store, and it refuses each client.
+Stop hivemind-core before you work on the file. A running server reads a missing file or a file of zero bytes as an empty store, and it refuses each client.
 
 1. Copy the damaged file to a safe place.
 2. If you have a backup, restore it.
@@ -136,7 +136,7 @@ hivemind-core allow-msg ovos.utterance.handle recognizer_loop:utterance 2
 | `RuntimeError: cannot read the client store <path>` | The file is damaged, or the password is wrong. The file did not change. See [Repair a damaged store](#repair-a-damaged-store). |
 | `AssertionError` at start | The password does not have 16 characters. |
 | The log says `Failed to save <path>` | The plugin cannot write the store, and it drops the change. Check the folder permissions and the disk space. Then make the change again. |
-| The server refuses each client | The store file is missing, or you added a password and `<name>.ejson` holds no clients. |
+| The server refuses each client | The store file is missing or has zero bytes, or you added a password and `<name>.ejson` holds no clients. For a file of zero bytes, stop hivemind-core and restore a backup. |
 | `KeyError: "'hivemind-json-db-plugin' not found. Available plugins: [...]"` | The package is not installed in the environment that runs hivemind-core. |
 | The migration runs at each start | The plugin cannot write `<name>.schema_version`. Fix the folder permissions. |
 
