@@ -164,6 +164,11 @@ def test_migrated_skill_blacklist_reaches_session():
         # migration folds it into metadata on the next open/upgrade.
         _seed_legacy_blacklist(cdb.db, key, ["skill-weather"])
         cdb.db.migrate(from_version=1)
+        # the read path folds a legacy key too, so look at the stored record
+        with open(cdb.db._db.path, encoding="utf-8") as f:
+            stored = [r for r in json.load(f).values() if r["api_key"] == key]
+        assert [r.get("skill_blacklist") for r in stored] == [None]
+        assert stored[0]["metadata"]["skill_blacklist"] == ["skill-weather"]
         _reset_resolution_cache(m.hm_protocol)
 
         seen = []
@@ -223,3 +228,23 @@ def test_connected_client_is_denied_after_a_revoke(tmp_path, monkeypatch):
         assert seen == ["before"]
     finally:
         b.stop_all()
+
+
+def test_migrate_db_to_this_backend_writes_the_clients(tmp_path, monkeypatch):
+    from click.testing import CliRunner
+    from hivemind_core.scripts import hmcore_cmds
+
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    source = "hivemind-sqlite-db-plugin"
+    with ClientDatabase(config={"module": source}) as db:
+        for key in ("key-a", "key-b"):
+            db.add_client(key, key)
+    result = CliRunner().invoke(
+        hmcore_cmds, ["migrate-db", "--from", source, "--to", _JSON_PLUGIN])
+    assert result.exit_code == 0, result.output
+
+    store = tmp_path / "data" / "hivemind-core" / "clients.json"
+    records = json.loads(store.read_text(encoding="utf-8"))
+    assert {k: r["api_key"] for k, r in records.items()} == {
+        "1": "key-a", "2": "key-b"}

@@ -87,9 +87,10 @@ connecting satellite devices to a hub running
 
 - `JsonDB` sits on the auth hot path: `hivemind-core` calls `search_by_value`
   (including by `client_id`) to resolve API keys and ACL fields on every
-  connection attempt. A lookup miss or a corrupt/unreadable JSON store must
-  come back as "not found" (empty list / falsy), never raise past the caller
-  and never synthesize or default a permissive record — deny, don't fail open.
+  connection attempt. A lookup miss comes back as "not found" (empty list /
+  falsy). A corrupt or unreadable store must raise, at start and at a lookup:
+  "not found" tells a satellite that its key is invalid, and it then stops for
+  good. Never synthesize or default a permissive record — deny, don't fail open.
 - Every `Client` field written by `add_item` must round-trip through
   `commit()`/reload unchanged, including ACL lists (`intent_blacklist`,
   `skill_blacklist`, `allowed_types`, etc.) and the `metadata` dict — this is
@@ -103,9 +104,9 @@ connecting satellite devices to a hub running
   store must converge to the same state. Any future schema change needs the
   same idempotency guarantee plus a dedicated migration test, mirroring
   `test_migrate_is_idempotent`.
-- There is no in-memory cache to invalidate here (`sync()` just calls
-  `self._db.reload()`); if a cache layer is ever added in front of this
-  backend, every write path (`add_item`, `commit`, `migrate`) must invalidate
-  it.
+- The records are cached in memory. Each read calls `_refresh_records`, which
+  reads the file again when its inode, size or times changed, so a revoke by
+  another process applies at the next lookup. A new read path must call it. A
+  failed `commit` must leave memory equal to the file, never ahead of it.
 - `hivemind-plugin-manager`'s agent plugins (`opm.agents.chat`) are the modern
   replacement for solvers — do not add new solver-based code here.

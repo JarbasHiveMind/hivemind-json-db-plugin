@@ -86,9 +86,9 @@ Re-read the file from disk into memory. Use this if you suspect the
 file was modified out-of-band (e.g. by another process or a manual
 edit) and want to pick up the changes without restarting.
 
-`sync()` does not write. Any uncommitted in-memory changes since the
-last `commit()` are **discarded**. Commit first if you have pending
-writes.
+`sync()` commits the pending changes first. It raises `RuntimeError`
+when they cannot be saved or when the file is damaged. Lookups see the
+changes of another process without a call to `sync()`.
 
 ### `commit() -> bool`
 

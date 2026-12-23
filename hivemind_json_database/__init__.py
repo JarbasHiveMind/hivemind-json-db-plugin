@@ -29,6 +29,9 @@ class JsonDB(AbstractDB):
         self._baseline = {}
         # id() of a live handed-out Client -> the record it was built from
         self._handed_out = {}
+        # (Client reference, record it was built from) of the updates since
+        # the last commit
+        self._updated = []
         extension = "ejson" if self.password else "json"
         try:
             if self.password:
@@ -45,7 +48,7 @@ class JsonDB(AbstractDB):
         except (LookupError, TypeError, ValueError) as e:
             path = os.path.join(xdg_data_home(), self.subfolder,
                                 f"{self.name}.{extension}")
-            raise ValueError(
+            raise RuntimeError(
                 f"cannot read the client store {path}: the file is damaged"
                 f"{' or the password is wrong' if self.password else ''}. "
                 f"The file was not changed.") from e
@@ -70,8 +73,9 @@ class JsonDB(AbstractDB):
 
         Every read calls this, so a client that ``hivemind-core
         delete-client`` revokes is refused at the next lookup. An unchanged
-        file costs one ``stat``. While the file is damaged no client is
-        found, because the records in memory can hold a revoked key.
+        file costs one ``stat``. A damaged file raises: the records in
+        memory can hold a revoked key, and an empty result would tell a
+        client that its key is invalid.
         """
         if self._stat_store() == self._file_state:
             return
@@ -79,9 +83,9 @@ class JsonDB(AbstractDB):
             self._file_state = self._stat_store()
             try:
                 records = self._read_store_locked()
-            except ValueError as e:
-                LOG.error(f"No client is accepted until this is repaired: {e}")
-                records = {}
+            except RuntimeError:
+                self._file_state = ()  # equals no stat result: read again
+                raise
         for cid in self._dirty:
             on_disk = records.get(cid)
             if on_disk is None:
@@ -178,10 +182,16 @@ class JsonDB(AbstractDB):
                 LOG.error("JsonDB: failed to persist migration: %s", e)
 
     def sync(self):
-        """update db from disk if needed"""
+        """Write the pending changes, then read the file again.
+
+        Raises:
+            RuntimeError: the changes cannot be saved, or the file is
+                damaged. hivemind-core's ``migrate-db`` calls ``sync()``
+                and not ``commit()``, so a failure must not be silent.
+        """
         with self._lock:
-            self._dirty.clear()
-            self._baseline.clear()
+            if not self._commit_locked():
+                raise RuntimeError(f"cannot save {self._db.path}")
             self._file_state = ()  # equals no stat result: always read
             self._refresh_records()
 
@@ -202,6 +212,11 @@ class JsonDB(AbstractDB):
         client_data = copy.deepcopy(client.__dict__)
         cid = str(client.client_id)
         with self._lock:
+            try:
+                self._refresh_records()
+            except RuntimeError as e:
+                LOG.error(f"Failed to add client: {e}")
+                return False
             current = self._db.get(cid)
             if cid not in self._dirty:
                 # first change to this record since the last commit: keep the
@@ -213,6 +228,7 @@ class JsonDB(AbstractDB):
             # of last_seen would restore a revoked key.
             handed_out = self._handed_out.get(id(client))
             if handed_out is not None:
+                self._updated.append((weakref.ref(client), handed_out))
                 self._handed_out[id(client)] = client_data
             self._db[cid] = self._merge_record(
                 client_data, handed_out if current else None, current)
@@ -315,12 +331,16 @@ class JsonDB(AbstractDB):
 
         A store file that cannot be read is never overwritten: the commit
         fails, returns ``False`` and leaves the file as it is.
+
+        A failed commit drops the pending changes, so memory never holds
+        what the file does not. Make the change again to retry it.
         """
         with self._lock:
             return self._commit_locked()
 
     def _commit_locked(self) -> bool:
         """The body of ``commit``, with the in-memory records guarded."""
+        updated, self._updated = self._updated, []
         try:
             baselines = {cid: self._baseline.get(cid) for cid in self._dirty}
             mine = {cid: dict(self._db[cid])
@@ -362,6 +382,11 @@ class JsonDB(AbstractDB):
             return True
         except Exception as e:
             LOG.error(f"Failed to save {self._db.path} - {e}")
+            self._file_state = ()  # memory differs from the file: read again
+            for reference, record in reversed(updated):
+                client = reference()
+                if client is not None:
+                    self._handed_out[id(client)] = record
             return False
 
     def _read_store_locked(self) -> dict:
@@ -372,24 +397,31 @@ class JsonDB(AbstractDB):
         or empty file holds no records.
 
         Raises:
-            ValueError: the file has contents that are not a client store
+            RuntimeError: the file has contents that are not a client store
                 this instance can read. The message names the file.
         """
         path = self._db.path
         try:
             if not os.path.isfile(path) or not os.path.getsize(path):
                 return {}
-            records = load_commented_json(path)
+            with open(path, encoding="utf-8") as f:
+                contents = f.read()
+            try:
+                records = json.loads(contents)
+            except ValueError:
+                # Only for a file that a person wrote with comments: it
+                # breaks a value that holds U+2028, U+2029 or U+0085.
+                records = load_commented_json(path)
             if self.password and records:
                 records = json.loads(decrypt_from_json(self.password, records))
         except (LookupError, OSError, TypeError, ValueError) as e:
-            raise ValueError(
+            raise RuntimeError(
                 f"cannot read the client store {path}: {e!r}. The file was "
                 f"not changed. Repair it, restore a backup, or move it away "
                 f"to start with no clients.") from e
         if not isinstance(records, dict) or \
                 not all(isinstance(r, dict) for r in records.values()):
-            raise ValueError(
+            raise RuntimeError(
                 f"cannot read the client store {path}: it does not hold "
                 f"client records. If it is encrypted, set the password. "
                 f"The file was not changed.")
