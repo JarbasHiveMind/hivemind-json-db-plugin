@@ -19,7 +19,7 @@ uv venv
 uv pip install --prerelease=allow hivemind-json-db-plugin
 ```
 
-The example writes its records to `example.json` in the data folder.
+The example writes its records to `~/.local/share/hivemind-core/example.json`.
 
 ```python
 from hivemind_plugin_manager import DatabaseFactory

@@ -39,8 +39,9 @@ The `allow-msg` test runs the `hivemind-core` command that it finds on `PATH`.
 - `commit` merges per record and per field under the store lock. A change from
   another instance must survive it.
 - A schema change needs an idempotent step in `migrate` and a test that runs it twice.
-- A regression test fails before the fix and passes after it. Never skip a test
-  because an optional dependency is missing.
+- A regression test fails before the fix and passes after it.
+- The tests in `tests/e2e/` skip when the `integration` extra is not installed.
+  Install it, and check that the run reports no skipped test.
 
 ## Rules for dependencies and git
 

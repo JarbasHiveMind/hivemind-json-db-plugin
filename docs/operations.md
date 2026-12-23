@@ -137,7 +137,7 @@ hivemind-core allow-msg ovos.utterance.handle recognizer_loop:utterance 2
 | `AssertionError` at start | The password does not have 16 characters. |
 | The log says `Failed to save <path>` | The plugin cannot write the store, and it drops the change. Check the folder permissions and the disk space. Then make the change again. |
 | The server refuses each client | The store file is missing, or you added a password and `<name>.ejson` holds no clients. |
-| `KeyError: 'hivemind-json-db-plugin' not found` | The package is not installed in the environment that runs hivemind-core. |
+| `KeyError: "'hivemind-json-db-plugin' not found. Available plugins: [...]"` | The package is not installed in the environment that runs hivemind-core. |
 | The migration runs at each start | The plugin cannot write `<name>.schema_version`. Fix the folder permissions. |
 
 ---
