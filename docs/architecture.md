@@ -36,7 +36,7 @@ The record is the `Client` object. hivemind-core also puts key material for a cl
 
 The plugin loads the whole file into memory. `search_by_value("client_id", x)` is a direct lookup. A search on another field looks at each record.
 
-Each lookup, count and iteration first checks the inode, the size and the times of the file. When one of them changed, the plugin reads the file again and keeps the changes that are not committed. A missing file or a file of zero bytes reads as an empty store.
+Each lookup, count and iteration first checks the inode, the size and the times of the file. When one of them changed, the plugin reads the file again and keeps the changes that are not committed. A lookup reads a missing file or a file of zero bytes as an empty store. A start does the same, with one exception. With `json_database` 1.0.8a1 or later, an encrypted file of zero bytes raises `RuntimeError` at start.
 
 A damaged file raises `RuntimeError`, at start and at each lookup. An empty result would tell a client that its key is invalid.
 

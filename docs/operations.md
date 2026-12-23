@@ -54,7 +54,7 @@ Each record needs `client_id` (an integer) and `api_key` (a string). The `client
 
 ## Repair a damaged store
 
-The plugin does not start with a damaged store, and it does not overwrite the file. A running server raises an error at each lookup until the file is good again. A file of zero bytes is an exception: the plugin reads it as an empty store, and the next change writes over it.
+The plugin does not start with a damaged store, and it does not overwrite the file. A running server raises an error at each lookup until the file is good again. A plain store file of zero bytes is an exception: the plugin reads it as an empty store, and the next change writes over it. With `json_database` 1.0.8a1 or later, an encrypted store file of zero bytes stops the start with a `RuntimeError`.
 
 Stop hivemind-core before you work on the file. A running server reads a missing file or a file of zero bytes as an empty store, and it refuses each client.
 
@@ -133,7 +133,8 @@ hivemind-core allow-msg ovos.utterance.handle recognizer_loop:utterance 2
 
 | Symptom | Cause and action |
 | :--- | :--- |
-| `RuntimeError: cannot read the client store <path>` | The file is damaged, or the password is wrong. The file did not change. See [Repair a damaged store](#repair-a-damaged-store). |
+| `RuntimeError: cannot read the client store <path>` | The file is damaged, the password is wrong, an encrypted file has zero bytes, or this user cannot read the file. The file did not change. For a `PermissionError` in the message, run the command as the user that owns the store. For the other causes, see [Repair a damaged store](#repair-a-damaged-store). |
+| `PermissionError` at start | This user cannot read an encrypted store. Run the command as the user that owns the store. |
 | `AssertionError` at start | The password does not have 16 characters. |
 | The log says `Failed to save <path>` | The plugin cannot write the store, and it drops the change. Check the folder permissions and the disk space. Then make the change again. |
 | The server refuses each client | The store file is missing or has zero bytes, or you added a password and `<name>.ejson` holds no clients. For a file of zero bytes, stop hivemind-core and restore a backup. |

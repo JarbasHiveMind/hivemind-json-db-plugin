@@ -23,7 +23,7 @@ This page tells you how to select the backend, where it puts the file and how to
 }
 ```
 
-Put this block in `~/.config/hivemind-core/server.json`, then restart hivemind-core. `hpm set database hivemind-json-db-plugin` sets `database.module` for you. If the file does not exist, the command also writes default `agent_protocol`, `binary_protocol` and `network_protocol` blocks.
+Put this block in `~/.config/hivemind-core/server.json`, then restart hivemind-core. `hpm set database hivemind-json-db-plugin` sets `database.module` for you. The command also writes a default `agent_protocol`, `binary_protocol` and `network_protocol` block when the file does not hold that block.
 
 hivemind-core gives the keys of the `hivemind-json-db-plugin` block to the plugin as parameters. Put only the parameters of the next table there.
 
