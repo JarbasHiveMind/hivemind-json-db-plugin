@@ -17,7 +17,7 @@ A prerelease of hivemind-core installs this plugin as a dependency. To install o
 uv pip install -U --prerelease=allow hivemind-json-db-plugin
 ```
 
-These pages describe version 0.0.8a1 or later. hivemind-core needs Python 3.11 or later.
+These pages describe version 0.0.9a1 or later. hivemind-core needs Python 3.11 or later.
 
 ## Quickstart
 

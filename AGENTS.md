@@ -7,7 +7,8 @@ json_database. The entry point is `hivemind-json-db-plugin` in the
 
 ## Map
 
-- `hivemind_json_database/__init__.py`: the `JsonDB` dataclass, all the logic.
+- `hivemind_json_database/__init__.py`: the `JsonDB` dataclass and the
+  `_EncryptedStore` class, all the logic.
 - `hivemind_json_database/version.py`: written by the release workflow. Do not edit.
 - `tests/`: unit tests. `tests/e2e/`: migration, revoke and `allow-msg` tests with hivemind-core.
 - `docs/`: `index.md`, `configuration.md`, `operations.md`, `architecture.md`.
@@ -28,9 +29,7 @@ The `allow-msg` test runs the `hivemind-core` command that it finds on `PATH`.
   lookup that finds no client returns an empty result. A damaged or unreadable
   store raises, at start and at a lookup. "Not found" tells a satellite that its
   key is invalid. A missing file is an empty store, and so is a file of zero
-  bytes. There is one exception: with `json_database` 1.0.8a1 or later, an
-  encrypted file of zero bytes raises at start. Never return a default or
-  permissive record.
+  bytes, plain or encrypted. Never return a default or permissive record.
 - The records are cached in memory. Each read calls `_refresh_records`, which
   reads the file again when it changes, so a revoke by another process applies
   at the next lookup. Each read path must call it.
