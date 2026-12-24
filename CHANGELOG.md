@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.0a1](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/tree/0.1.0a1) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/compare/0.0.9a1...0.1.0a1)
+
+**Merged pull requests:**
+
+- feat: keep the changes of two processes that write at the same time [\#51](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/pull/51) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+- docs: README, docs index, navigation and agent hints [\#45](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/pull/45) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.0.9a1](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/tree/0.0.9a1) (2026-12-24)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/compare/0.0.8a1...0.0.9a1)
@@ -84,19 +93,19 @@
 
 ## [0.0.4a7](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/tree/0.0.4a7) (2026-08-15)
 
-[Full Changelog](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/compare/0.0.4a5...0.0.4a7)
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/compare/0.0.4a6...0.0.4a7)
 
 **Merged pull requests:**
 
 - docs: add AGENTS.md with per-repo agent conventions [\#23](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/pull/23) ([JarbasAl](https://github.com/JarbasAl))
 
-## [0.0.4a5](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/tree/0.0.4a5) (2026-08-10)
-
-[Full Changelog](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/compare/0.0.4a6...0.0.4a5)
-
 ## [0.0.4a6](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/tree/0.0.4a6) (2026-08-10)
 
-[Full Changelog](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/compare/0.0.4a4...0.0.4a6)
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/compare/0.0.4a5...0.0.4a6)
+
+## [0.0.4a5](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/tree/0.0.4a5) (2026-08-10)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/compare/0.0.4a4...0.0.4a5)
 
 ## [0.0.4a4](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/tree/0.0.4a4) (2026-08-10)
 
