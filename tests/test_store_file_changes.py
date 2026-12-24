@@ -178,6 +178,23 @@ def test_encrypted_contents_without_a_password_are_kept(
     assert store.read_bytes() == before
 
 
+@pytest.mark.parametrize("damaged", [
+    "{}",
+    "[]",
+    "cut",
+    "\n",
+])
+def test_encrypted_file_that_does_not_decrypt_is_refused_and_kept(
+        open_db, encrypted_store, damaged):
+    if damaged == "cut":
+        add(open_db(PASSWORD), 1, "kitchen")
+        damaged = encrypted_store.read_text()[:-20]
+    encrypted_store.write_text(damaged)
+    with pytest.raises(RuntimeError, match="clients.ejson"):
+        open_db(PASSWORD)
+    assert encrypted_store.read_text() == damaged
+
+
 @pytest.mark.parametrize("create_empty_file", [True, False])
 def test_first_start(open_db, password, store, encrypted_store, create_empty_file):
     if create_empty_file:
