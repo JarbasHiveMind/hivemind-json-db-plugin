@@ -415,6 +415,8 @@ class JsonDB(AbstractDB):
             return False
 
     def insert_item(self, client: Client) -> int:
+        if client.api_key == "revoked":
+            raise ValueError("'revoked' is not an access key, it marks a revoked client")
         record = copy.deepcopy(client.__dict__)
 
         def insert(records: dict) -> bool:

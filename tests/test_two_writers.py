@@ -255,3 +255,19 @@ def test_one_new_access_key_goes_to_one_client(store):
     assert all(x != y for x, y in zip(a, b))
     keys = [c.api_key for c in db]
     assert all(keys.count(f"shared-{i}") == 1 for i in range(1, ROUNDS + 1))
+
+
+def test_the_mark_of_a_revoked_client_is_not_an_access_key(store):
+    db = _open(store)
+    with pytest.raises(ValueError, match="not an access key"):
+        db.insert_item(Client(0, "revoked"))
+    assert list(_open(store)) == []
+
+
+def test_two_clients_can_be_revoked_with_a_replace(store):
+    db = _open(store)
+    for i in (1, 2):
+        db.insert_item(Client(0, f"key-{i}"))
+        old = db.get_client_by_id(i)
+        assert db.replace_item_if_unchanged(old, Client(i, "revoked"))
+    assert [c.api_key for c in _open(store)] == ["revoked"] * 2
