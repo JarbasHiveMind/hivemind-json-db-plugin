@@ -62,11 +62,15 @@ def note(db, i, who):
 
 def _worker(store, step, who, barrier, queue, prepare):
     prepare()
-    db = _open(store)
     results = []
-    for i in range(1, ROUNDS + 1):
-        barrier.wait(60)
-        results.append(step(db, i, who))
+    try:
+        db = _open(store)
+        for i in range(1, ROUNDS + 1):
+            barrier.wait(60)
+            results.append(step(db, i, who))
+    except Exception as e:
+        barrier.abort()
+        results = e
     queue.put((who, results))
 
 
@@ -81,6 +85,8 @@ def _together(store, first, second, prepare=lambda: None):
     results = dict(queue.get(timeout=120) for _ in processes)
     for process in processes:
         process.join(10)
+    for result in results.values():
+        assert isinstance(result, list), repr(result)
     return results["a"], results["b"], _open(store)
 
 
@@ -206,3 +212,8 @@ def test_a_store_that_can_not_be_written_raises(store, monkeypatch):
     with pytest.raises(OSError):
         db.touch_item(1, "key", 9.0)
     assert [(c.api_key, c.last_seen) for c in db] == [("key", -1)]
+
+
+def test_a_reader_makes_no_lock_file(store, tmp_path):
+    assert list(_open(store)) == []
+    assert not list(tmp_path.rglob("*.lock"))

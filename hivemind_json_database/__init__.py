@@ -4,6 +4,7 @@ import os
 import threading
 import weakref
 from contextlib import contextmanager
+from functools import cached_property
 from tempfile import mkstemp
 from combo_lock import ComboLock
 from hivemind_plugin_manager.database import (AbstractDB, Client, KeyInUseError,
@@ -58,13 +59,19 @@ class JsonDB(AbstractDB):
                 f"{' or the password is wrong' if self.password else ''}. "
                 f"The file was not changed.") from e
         LOG.debug(f"json database path: {self._db.path}")
-        self._write_lock = ComboLock(os.path.realpath(self._db.path) + ".lock")
         with self._db.lock:
             self._file_state = self._stat_store()
             records = self._read_store_locked()  # raises on a damaged file
         self._db.clear()
         self._db.update(records)
         self._maybe_migrate()
+
+    @cached_property
+    def _write_lock(self) -> ComboLock:
+        # made at the first write: a reader may have no right to make files
+        path = os.path.realpath(self._db.path)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        return ComboLock(f"{path}.lock")
 
     @contextmanager
     def _store_lock(self) -> Iterator[None]:
