@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.0.9a1](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/tree/0.0.9a1) (2026-12-24)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/compare/0.0.8a1...0.0.9a1)
+
+**Merged pull requests:**
+
+- fix: treat an empty encrypted store as a first start [\#50](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/pull/50) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [0.0.8a1](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/tree/0.0.8a1) (2026-12-23)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/compare/0.0.7a2...0.0.8a1)
+
+**Closed issues:**
+
+- A damaged clients.json loads as empty and the next commit overwrites it [\#44](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/issues/44)
+- JsonDB.sync\(\) raises DatabaseNotCommitted when the store file does not exist [\#42](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/issues/42)
+- A running server still accepts a revoked key from the JSON store [\#41](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/issues/41)
+
+**Merged pull requests:**
+
+- fix: apply revokes from another process and keep a damaged client store [\#46](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/pull/46) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.0.7a2](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/tree/0.0.7a2) (2026-11-13)
 
 [Full Changelog](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/compare/0.0.7a1...0.0.7a2)
@@ -62,15 +84,11 @@
 
 ## [0.0.4a7](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/tree/0.0.4a7) (2026-08-15)
 
-[Full Changelog](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/compare/0.0.4a4...0.0.4a7)
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/compare/0.0.4a5...0.0.4a7)
 
 **Merged pull requests:**
 
 - docs: add AGENTS.md with per-repo agent conventions [\#23](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/pull/23) ([JarbasAl](https://github.com/JarbasAl))
-
-## [0.0.4a4](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/tree/0.0.4a4) (2026-08-10)
-
-[Full Changelog](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/compare/0.0.4a5...0.0.4a4)
 
 ## [0.0.4a5](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/tree/0.0.4a5) (2026-08-10)
 
@@ -78,7 +96,11 @@
 
 ## [0.0.4a6](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/tree/0.0.4a6) (2026-08-10)
 
-[Full Changelog](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/compare/0.0.4a3...0.0.4a6)
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/compare/0.0.4a4...0.0.4a6)
+
+## [0.0.4a4](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/tree/0.0.4a4) (2026-08-10)
+
+[Full Changelog](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/compare/0.0.4a3...0.0.4a4)
 
 **Merged pull requests:**
 
