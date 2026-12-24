@@ -21,4 +21,4 @@ jobs:
       - run: pytest tests -q --ignore=tests/e2e --ignore=tests/test_two_writers.py
       - run: |
           git fetch --depth 1 origin dev && git checkout FETCH_HEAD -- hivemind_json_database
-          timeout 600 pytest tests/test_two_writers.py -q --tb=line; test $? -eq 1
+          timeout 600 pytest tests/test_two_writers.py -q --tb=line || test $? -eq 1
