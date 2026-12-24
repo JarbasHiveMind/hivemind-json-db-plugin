@@ -54,7 +54,9 @@ You can read a `Client`, and then another process can change its record. When yo
 
 When `commit()` fails, it returns `False`, logs the error and drops the changes. Make the changes again.
 
-Two processes that add a client at the same time can choose the same `client_id`. One record then replaces the other.
+`insert_item`, `replace_item_if_unchanged` and `touch_item` save at once. Each one reads the file, compares and writes under one lock, so two processes cannot lose a change of each other. `add_item` does not have this protection: two processes that add a client with it can choose the same `client_id`, and one record then replaces the other.
+
+The lock is the file `clients.json.lock` next to the store. Keep it in place while a process uses the store. The plugin also holds the lock of `json_database`, a file in the temporary directory, because older versions of the plugin use only that one. An older process is kept out when it has the same temporary directory. If it has another one, for example in a service with its own `/tmp`, its write can still replace a change. Restart each process after an upgrade.
 
 ## Schema migration
 
@@ -70,6 +72,9 @@ The step from version 1 to version 2 moves `intent_blacklist` and `skill_blackli
 | `delete_item(client)` | Replaces the record with a revoked record (`api_key="revoked"`). The id is not used again. |
 | `update_item(client)` | Same as `add_item`. |
 | `replace_item(old, new)` | Revokes `old`, then adds `new`. |
+| `insert_item(client)` | Stores the client under a new id and returns the id. Raises `KeyInUseError` when another client holds the access key. |
+| `replace_item_if_unchanged(old, new)` | Writes `new` when the record still equals `old`, `last_seen` excepted. Returns `False` when it changed. Raises `KeyInUseError` when another client holds the new access key. |
+| `touch_item(client_id, api_key, last_seen)` | Writes only `last_seen`, when the record holds `api_key`. Returns `False` when it does not. |
 | `search_by_value(key, value)` | Returns the records with an exact match, revoked ones included. |
 | `get_client_by_id`, `get_client_by_api_key` | Return one client or `None`. |
 | `len(db)`, iteration | Count and list all records, revoked ones included. |

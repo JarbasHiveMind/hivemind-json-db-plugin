@@ -64,6 +64,7 @@ The example can also print log lines. The output here leaves them out.
 | Storage | one JSON file | one SQLite file | a Redis server or cluster |
 | Encryption at rest | optional, password of 16 characters | optional, SQLCipher | none in the plugin |
 | A revoke from another process reaches a running server | at the next lookup | at the next lookup | at the next lookup, unless the in-process cache is on |
+| Writes of more than one process | on one machine, one at a time | on one machine, one at a time | on more than one machine |
 | Default in hivemind-core | only when `clients.json` exists and `clients.db` does not | yes | no |
 
 For a connected client, hivemind-core reads the record again after 5 seconds. A revoke applies to the messages that come after that time. For this, use `hivemind-json-db-plugin` 0.0.8a1 or later. Use `hivemind-redis-database` 0.1.3a1 or later: an earlier release keeps the message types of a revoked client.
