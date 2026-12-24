@@ -14,6 +14,15 @@ from json_database.utils import load_commented_json
 from dataclasses import dataclass
 
 
+class _EncryptedStore(EncryptedJsonStorageXDG):
+    """A zero-byte file is a first start, not a file that does not decrypt."""
+
+    def load_local(self, path):
+        if os.path.isfile(path) and not os.path.getsize(path):
+            return
+        super().load_local(path)
+
+
 @dataclass
 class JsonDB(AbstractDB):
     """HiveMind Database implementation using JSON files."""
@@ -35,11 +44,11 @@ class JsonDB(AbstractDB):
         extension = "ejson" if self.password else "json"
         try:
             if self.password:
-                self._db = EncryptedJsonStorageXDG(encrypt_key=self.password,
-                                                   name=self.name,
-                                                   subfolder=self.subfolder,
-                                                   xdg_folder=xdg_data_home(),
-                                                   extension=extension)
+                self._db = _EncryptedStore(encrypt_key=self.password,
+                                           name=self.name,
+                                           subfolder=self.subfolder,
+                                           xdg_folder=xdg_data_home(),
+                                           extension=extension)
             else:
                 self._db = JsonStorageXDG(self.name,
                                           subfolder=self.subfolder,
@@ -412,7 +421,7 @@ class JsonDB(AbstractDB):
                 # Only for a file that a person wrote with comments: it
                 # breaks a value that holds U+2028, U+2029 or U+0085.
                 records = load_commented_json(path)
-            if self.password and records:
+            if self.password:
                 records = json.loads(decrypt_from_json(self.password, records))
         except (LookupError, OSError, TypeError, ValueError) as e:
             raise RuntimeError(
