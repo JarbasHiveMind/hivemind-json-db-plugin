@@ -12,7 +12,7 @@ from hivemind_json_database import JsonDB
 ROUNDS = 40
 
 
-@pytest.fixture(params=[None, "a password"], ids=["plain", "encrypted"])
+@pytest.fixture(params=[None, "a 16 byte secret"], ids=["plain", "encrypted"])
 def store(request, tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     return request.param
