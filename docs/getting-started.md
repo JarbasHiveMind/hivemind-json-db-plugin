@@ -8,7 +8,7 @@ pip install hivemind-json-db-plugin
 
 Pulls in:
 
-- `hivemind-plugin-manager >= 0.5.0`: the `AbstractDB` contract and
+- `hivemind-plugin-manager >= 0.13.0a1`: the `AbstractDB` contract and
   `DatabaseFactory` discovery.
 - `json_database`: the underlying `JsonStorageXDG` /
   `EncryptedJsonStorageXDG` storage primitives.
