@@ -10,7 +10,7 @@ constraints, not feature differences.
 | Storage | Single JSON file | Single SQLite DB file | Redis (single instance or cluster) |
 | External daemon | none | none | Redis server |
 | Encryption at rest | optional AES-GCM (`password=...`) | optional via `sqlcipher` extra | TLS in transit; encryption at rest is Redis-side |
-| Concurrent writers | single-process | single-process (SQLite WAL: multi-reader, single-writer) | multi-process / multi-host |
+| Concurrent writers | processes on one host, one at a time | processes on one host, one at a time (WAL: readers do not wait) | multi-process / multi-host |
 | Indexed lookup on `name` / `api_key` | linear scan (O(n)) | indexed (O(log n) via column index) | indexed (Redis sets + optional RediSearch) |
 | Whole-file rewrite on commit | yes | no (in-place SQL UPDATE) | no (per-key SET) |
 | Hand-editable on disk | yes (any editor / `jq`) | with sqlite CLI | with `redis-cli` |

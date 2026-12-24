@@ -3,11 +3,14 @@ import json
 import os
 import threading
 import weakref
+from contextlib import contextmanager
 from tempfile import mkstemp
-from hivemind_plugin_manager.database import Client, AbstractDB, cast2client
+from combo_lock import ComboLock
+from hivemind_plugin_manager.database import (AbstractDB, Client, KeyInUseError,
+                                              cast2client)
 from ovos_utils.log import LOG
 from ovos_utils.xdg_utils import xdg_data_home
-from typing import Union, Iterable, List, Optional
+from typing import Callable, ClassVar, Iterable, Iterator, List, Optional, Union
 from json_database import JsonStorageXDG, EncryptedJsonStorageXDG
 from json_database.crypto import decrypt_from_json, encrypt_as_json
 from json_database.utils import load_commented_json
@@ -20,6 +23,8 @@ class JsonDB(AbstractDB):
     name: str = "clients"
     subfolder: str = "hivemind-core"
     password: Optional[str] = None
+
+    atomic_writes: ClassVar[bool] = True
 
     def __post_init__(self):
         # guards the in-memory records and the bookkeeping below, because a
@@ -53,12 +58,25 @@ class JsonDB(AbstractDB):
                 f"{' or the password is wrong' if self.password else ''}. "
                 f"The file was not changed.") from e
         LOG.debug(f"json database path: {self._db.path}")
+        self._write_lock = ComboLock(os.path.realpath(self._db.path) + ".lock")
         with self._db.lock:
             self._file_state = self._stat_store()
             records = self._read_store_locked()  # raises on a damaged file
         self._db.clear()
         self._db.update(records)
         self._maybe_migrate()
+
+    @contextmanager
+    def _store_lock(self) -> Iterator[None]:
+        """Keep each other writer of the store out, also in another process.
+
+        The lock file next to the store is the one that counts. The lock of
+        json_database is a file in the temporary directory, and two services
+        can have different ones. It is held too, because an older version of
+        this plugin takes only that one.
+        """
+        with self._write_lock, self._db.lock:
+            yield
 
     def _stat_store(self) -> Optional[tuple]:
         """Identity of the store file contents, ``None`` when it is missing."""
@@ -353,7 +371,7 @@ class JsonDB(AbstractDB):
                 return True
             merged = {cid: self._merge_record(rec, baselines.get(cid), None)
                       for cid, rec in mine.items()}
-            with self._db.lock:
+            with self._store_lock():
                 disk = self._read_store_locked()
                 for cid, rec in merged.items():
                     if cid in disk:
@@ -388,6 +406,67 @@ class JsonDB(AbstractDB):
                 if client is not None:
                     self._handed_out[id(client)] = record
             return False
+
+    def insert_item(self, client: Client) -> int:
+        record = copy.deepcopy(client.__dict__)
+
+        def insert(records: dict) -> bool:
+            if any(r.get("api_key") == client.api_key for r in records.values()):
+                raise KeyInUseError(f"client '{client.name}' was not added: "
+                                    f"another client holds its access key")
+            record["client_id"] = max(map(int, records), default=0) + 1
+            records[str(record["client_id"])] = record
+            return True
+
+        self._change_store(insert)
+        return record["client_id"]
+
+    def replace_item_if_unchanged(self, old: Client, new: Client) -> bool:
+        if old.client_id != new.client_id:
+            raise ValueError("old and new must have the same client_id")
+
+        def replace(records: dict) -> bool:
+            record = records.get(str(old.client_id))
+            if record is None:
+                return False
+            row = cast2client(copy.deepcopy(record))
+            if not row.same_row(old):
+                return False
+            records[str(old.client_id)] = {**copy.deepcopy(new.__dict__),
+                                           "last_seen": row.last_seen}
+            return True
+
+        return self._change_store(replace)
+
+    def touch_item(self, client_id: int, api_key: str, last_seen: float) -> bool:
+        def touch(records: dict) -> bool:
+            record = records.get(str(client_id))
+            if record is None or record.get("api_key") != api_key:
+                return False
+            record["last_seen"] = last_seen
+            return True
+
+        return self._change_store(touch)
+
+    def _change_store(self, change: Callable[[dict], bool]) -> bool:
+        """Read the file, call ``change`` with its records and write them,
+        all under one lock. Writes nothing when ``change`` returns False.
+
+        The pending changes of ``add_item`` are saved first, so that
+        ``change`` sees them.
+        """
+        with self._lock:
+            if not self._commit_locked():
+                raise RuntimeError(f"cannot save {self._db.path}")
+            with self._store_lock():
+                records = self._read_store_locked()
+                if not change(records):
+                    return False
+                self._atomic_write_locked(self._serialize(records))
+                self._db.clear()
+                self._db.update(records)
+                self._file_state = self._stat_store()
+            return True
 
     def _read_store_locked(self) -> dict:
         """Read the store file while the store lock is held.

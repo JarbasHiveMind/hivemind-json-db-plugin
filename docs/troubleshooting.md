@@ -133,11 +133,12 @@ deep-copying on insert. If you are seeing the symptom anyway, check:
 
 ## "Two processes are stomping on each other's writes"
 
-`JsonDB` is single-writer. Two `hivemind-core` instances against the
-same `clients.json` race on `commit()`, and the loser's changes are
-lost.
+An older version of the plugin uses a lock file in the temporary
+directory. Two services with their own `/tmp` do not share that lock,
+and the changes of one can be lost. Upgrade the plugin and restart each
+process that uses the store.
 
-Either:
+If the file is on a network share, either:
 
 - Run a single `hivemind-core`.
 - Point each instance at a separate file (`name=` or `subfolder=`).

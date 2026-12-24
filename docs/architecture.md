@@ -132,6 +132,19 @@ readers either see the old or new version, never a partial write. A
 crash between (1) and (2) leaves the old file intact and orphans the
 temp file (`combo_lock` cleans up stale temps on next open).
 
+`insert_item`, `replace_item_if_unchanged` and `touch_item` save at
+once. Each one reads the file, compares and writes under one lock, so
+two processes cannot lose a change of each other. A `commit()` merges
+its changes into the file under the same lock.
+
+The lock is the file `clients.json.lock` next to the store. Keep it in
+place while a process uses the store. The plugin also holds the lock of
+`json_database`, a file in the temporary directory, because older
+versions of the plugin use only that one. An older process is kept out
+when it has the same temporary directory. If it has another one, for
+example in a service with its own `/tmp`, its write can still replace a
+change. Restart each process after an upgrade.
+
 The schema-version sentinel is written separately, without atomic
 rename. If the process dies between the migration's `_db.store()` and
 `_write_schema_version()`, the disk has v2-shape data but a v1

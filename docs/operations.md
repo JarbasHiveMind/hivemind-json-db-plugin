@@ -78,7 +78,7 @@ The unencrypted file is JSON. You can edit it directly with any editor
 or `jq`:
 
 ```bash
-# Stop the process: JsonDB is single-writer
+# Stop the process: an editor does not take the lock
 systemctl --user stop hivemind-core
 
 # Edit

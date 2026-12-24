@@ -110,13 +110,12 @@ SQLite with `sqlcipher`).
 
 ## Concurrency and multi-instance
 
-`JsonDB` is **single-writer**. The underlying `JsonStorage` uses
-`combo_lock` for in-process write safety, but two separate
-`hivemind-core` processes pointed at the same `clients.json` file will
-race on writes. The last commit wins, and an interrupted write can
-truncate the file mid-update.
+Two processes on one machine can write the same `clients.json`, for
+example the server and a `hivemind-core` command. A lock file next to
+the store lets one of them write at a time. See
+[Writes and atomicity](architecture.md#writes-and-atomicity).
 
-If you need concurrent multi-process access, use
+Do not share the file between machines. If many processes write, use
 [`hivemind-redis-database`](https://github.com/JarbasHiveMind/hivemind-redis-database)
 or [`hivemind-sqlite-database`](https://github.com/JarbasHiveMind/hivemind-sqlite-database)
 (SQLite's WAL mode tolerates multi-reader / single-writer safely).
