@@ -1,38 +1,57 @@
 # hivemind-json-db-plugin
+<!-- agent-hint
+covers: what the package is, how to install it and select it in hivemind-core
+source: hivemind_json_database/__init__.py, pyproject.toml
+generated: no
+verify: XDG_DATA_HOME=$(mktemp -d) XDG_CONFIG_HOME=$(mktemp -d) python3 -c 'import re,sys,json,subprocess as s; t=open(sys.argv[1]).read(); [json.loads(b) for b in re.findall(r"^```json\n(.*?)^```",t,re.S|re.M)]; o=lambda c: s.run([sys.executable,"-c",c],capture_output=True,text=True,check=True).stdout; out=dict(re.findall(r"^```python\n(.*?)^```\n\n```text\n(.*?)^```",t,re.S|re.M)); got={c: "".join(l for l in o(c).splitlines(True) if " - OVOS - " not in l) for c in re.findall(r"^```python\n(.*?)^```",t,re.S|re.M)}; sys.exit(any(got[c]!=w for c,w in out.items()))' README.md
+see: docs/index.md
+-->
 
-JSON-file database backend for [hivemind-core](https://github.com/JarbasHiveMind/HiveMind-core).
-
-Implements the [`hivemind-plugin-manager`](https://github.com/JarbasHiveMind/hivemind-plugin-manager)
-`AbstractDB` contract on top of [`json_database`](https://github.com/TigreGotico/json_database)'s
-`JsonStorageXDG`. Client records (API keys, crypto keys, access-control lists) are stored as a
-single JSON file on disk.
-
-This backend is well-suited for development, small deployments, and single-host hubs where
-simplicity and zero infrastructure dependencies matter more than query speed.
-
-## Where it fits
-
-```
-hivemind-core
-  └── hivemind-plugin-manager  (DatabaseFactory loads plugins by entry-point)
-        └── hivemind-json-db-plugin  ← this repo
-              └── json_database (JsonStorageXDG / EncryptedJsonStorageXDG)
-```
-
-The plugin registers under the `hivemind.database` entry-point group as
-`hivemind-json-db-plugin`. `hivemind-core` loads it automatically when `server.json`
-sets `database.module` to this name. You never instantiate `JsonDB` directly in normal
-usage.
+A client database for [hivemind-core](https://github.com/JarbasHiveMind/HiveMind-core) that keeps the client records in one JSON file. Use it when you want to read and edit the records with a text editor.
 
 ## Install
 
+A prerelease of hivemind-core installs this plugin as a dependency. To install or upgrade the plugin alone:
+
 ```bash
-pip install hivemind-json-db-plugin
+uv pip install -U --prerelease=allow hivemind-json-db-plugin
 ```
+
+These pages describe version 0.0.9a1 or later. hivemind-core needs Python 3.11 or later.
 
 ## Quickstart
 
-Add or update the `"database"` block in `~/.config/hivemind-core/server.json`:
+```bash
+uv venv
+. .venv/bin/activate
+uv pip install --prerelease=allow hivemind-core hivemind-json-db-plugin
+hpm set database hivemind-json-db-plugin
+hivemind-core add-client --name kitchen --access-key kitchen-key \
+  --password "correct horse battery staple" \
+  --allow ovos.utterance.handle --allow recognizer_loop:utterance
+```
+
+On an empty store, `add-client` prints:
+
+```text
+Database backend: JsonDB
+Credentials added to database!
+
+Node ID: 1
+Admin Privileges: False
+Friendly Name: kitchen
+Access Key: kitchen-key
+Password: correct horse battery staple
+Allowed Message Types: ovos.utterance.handle, recognizer_loop:utterance
+```
+
+The commands also print log lines. The output here leaves them out.
+
+A client can send only the bus message types that you allow. The type that the client sends must be in the list.
+
+`hivemind-core listen` starts the server. The server needs an agent that answers the messages: see [Install and run a server](https://github.com/JarbasHiveMind/HiveMind-core/blob/dev/docs/install-and-run.md).
+
+`hpm set` writes the choice to `~/.config/hivemind-core/server.json`. The command also writes a default `agent_protocol`, `binary_protocol` and `network_protocol` block when the file does not hold that block. You can also write the `database` block by hand:
 
 ```json
 {
@@ -46,74 +65,20 @@ Add or update the `"database"` block in `~/.config/hivemind-core/server.json`:
 }
 ```
 
-Then start (or restart) hivemind-core:
+Restart hivemind-core after you change the backend. The records are in `~/.local/share/hivemind-core/clients.json`. A change of backend does not move the records: see [Move between backends](docs/operations.md#move-between-backends).
 
-```bash
-hivemind-core listen
-```
+When `server.json` names no backend, hivemind-core uses this one only if `clients.json` exists and `clients.db` does not. In all other cases it uses SQLite.
 
-The database file is created automatically at
-`$XDG_DATA_HOME/hivemind-core/clients.json` (typically `~/.local/share/hivemind-core/clients.json`).
+## Documentation
 
-### Optional encryption
+| Page | What you get there |
+| :--- | :--- |
+| [Overview](docs/index.md) | A Python example and a comparison of the three database backends |
+| [Configuration](docs/configuration.md) | Parameters, file paths and encryption |
+| [Operations](docs/operations.md) | Backup, restore, repair, moves between backends, revokes and troubleshooting |
+| [Architecture](docs/architecture.md) | Record format, read and write behaviour, schema migration and methods |
+| [HiveMind community docs: databases](https://jarbashivemind.github.io/HiveMind-community-docs/concepts/databases/) | The database backends in the context of a HiveMind server |
 
-Enable AES encryption via `json_database`'s `EncryptedJsonStorageXDG`:
+## License
 
-```json
-{
-  "database": {
-    "module": "hivemind-json-db-plugin",
-    "hivemind-json-db-plugin": {
-      "name": "clients",
-      "subfolder": "hivemind-core",
-      "password": "your-strong-passphrase"
-    }
-  }
-}
-```
-
-> **Warning**: There is no password recovery. If you lose the passphrase the database
-> is permanently unrecoverable. Back up the passphrase securely.
-
-An encrypted database cannot be opened without the passphrase. A plain database cannot
-be opened as encrypted. There is no automatic migration between the two modes.
-
-## Configuration reference
-
-| Key | Default | Description |
-|---|---|---|
-| `name` | `"clients"` | Base filename (without extension) for the JSON store. |
-| `subfolder` | `"hivemind-core"` | XDG subfolder under `$XDG_DATA_HOME`. |
-| `password` | `null` | When set, enables AES encryption via `EncryptedJsonStorageXDG`. |
-
-## Schema migration
-
-On first open after an upgrade, `JsonDB` runs an automatic one-shot schema migration
-that folds legacy `intent_blacklist` / `skill_blacklist` top-level keys into each
-record's `metadata` dict and purges the removed `message_blacklist` field.
-
-The migration is idempotent and crash-safe. See [docs/migration.md](docs/migration.md)
-for full details.
-
-To migrate an existing installation to this backend, use hivemind-core's built-in
-command with explicit `--from` and `--to` flags:
-
-```bash
-hivemind-core migrate-db --from <current-backend-module> --to hivemind-json-db-plugin
-```
-
-Running `hivemind-core migrate-db` with no flags does not migrate to this backend:
-the command defaults `--from` to `hivemind-json-db-plugin` and `--to` to
-`hivemind-sqlite-db-plugin`, which migrates away from it instead.
-
-## Docs
-
-- [docs/architecture.md](docs/architecture.md): internals, sentinel-file rationale, encrypted-store sentinel
-- [docs/migration.md](docs/migration.md): schema migration details, v1→v2, forcing a re-migration
-- [docs/configuration.md](docs/configuration.md): full configuration reference
-- [docs/operations.md](docs/operations.md): file locations, backup, restore, authoring a plugin
-- [docs/getting-started.md](docs/getting-started.md): install, activation, standalone use
-- [docs/api-reference.md](docs/api-reference.md): `JsonDB` method reference
-- [docs/troubleshooting.md](docs/troubleshooting.md): common failure modes
-- [docs/comparison.md](docs/comparison.md): choosing between JsonDB, SQLite, and Redis backends
-- [docs/contributing.md](docs/contributing.md): dev setup, conventions, release process
+Apache 2.0.

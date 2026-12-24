@@ -1,16 +1,15 @@
-# Configuration
+# Configure the JSON database
+<!-- agent-hint
+covers: how to select the backend and which parameters it takes
+source: hivemind_json_database/__init__.py, pyproject.toml
+generated: no
+verify: XDG_DATA_HOME=$(mktemp -d) XDG_CONFIG_HOME=$(mktemp -d) python3 -c 'import re,sys,json,subprocess as s; t=open(sys.argv[1]).read(); [json.loads(b) for b in re.findall(r"^```json\n(.*?)^```",t,re.S|re.M)]; o=lambda c: s.run([sys.executable,"-c",c],capture_output=True,text=True,check=True).stdout; out=dict(re.findall(r"^```python\n(.*?)^```\n\n```text\n(.*?)^```",t,re.S|re.M)); got={c: "".join(l for l in o(c).splitlines(True) if " - OVOS - " not in l) for c in re.findall(r"^```python\n(.*?)^```",t,re.S|re.M)}; sys.exit(any(got[c]!=w for c,w in out.items()))' docs/configuration.md
+see: operations.md
+-->
 
-`JsonDB` accepts three optional constructor parameters. Defaults match
-the layout `hivemind-core` expects out-of-the-box.
+This page tells you how to select the backend, where it puts the file and how to encrypt the file.
 
-| Parameter | Default | Effect |
-|---|---|---|
-| `name` | `"clients"` | Basename of the JSON file (no extension). Written as `<name>.json`. The schema-version sentinel is `<name>.schema_version`. |
-| `subfolder` | `"hivemind-core"` | XDG subfolder under `$XDG_DATA_HOME`. The full path is `$XDG_DATA_HOME/<subfolder>/<name>.json`. |
-| `password` | `None` | If set (non-empty), switches storage to AES-GCM encrypted (`EncryptedJsonStorageXDG`). See [Encryption](#encryption) below. |
-
-All three are passed via the `hivemind-json-db-plugin` config block in
-`~/.config/hivemind-core/server.json`:
+## Example
 
 ```json
 {
@@ -18,58 +17,33 @@ All three are passed via the `hivemind-json-db-plugin` config block in
     "module": "hivemind-json-db-plugin",
     "hivemind-json-db-plugin": {
       "name": "clients",
-      "subfolder": "hivemind-core",
-      "password": null
+      "subfolder": "hivemind-core"
     }
   }
 }
 ```
+
+Put this block in `~/.config/hivemind-core/server.json`, then restart hivemind-core. `hpm set database hivemind-json-db-plugin` sets `database.module` for you. The command also writes a default `agent_protocol`, `binary_protocol` and `network_protocol` block when the file does not hold that block.
+
+hivemind-core gives the keys of the `hivemind-json-db-plugin` block to the plugin as parameters. Put only the parameters of the next table there.
+
+## Parameters
+
+| Parameter | Default | Effect |
+| :--- | :--- | :--- |
+| `name` | `"clients"` | File name without the extension. |
+| `subfolder` | `"hivemind-core"` | Folder below `$XDG_DATA_HOME`. |
+| `password` | `None` | A value that is not empty encrypts the store. It must have exactly 16 ASCII characters. |
 
 ## Paths
 
-`JsonDB` uses `ovos_utils.xdg_utils.xdg_data_home()` for the data root,
-which follows the XDG Base Directory Specification:
+The store is `$XDG_DATA_HOME/<subfolder>/<name>.json`. When `XDG_DATA_HOME` is not set, the root is `~/.local/share`. A second file, `<name>.schema_version`, holds the schema version.
 
-- If `$XDG_DATA_HOME` is set, use it.
-- Otherwise, default to `~/.local/share`.
+To move the store, set `XDG_DATA_HOME` for the server and for each `hivemind-core` command, or change `subfolder`. For another location, put a symlink at the store path. The plugin writes through the link and keeps it.
 
-With the default `name` / `subfolder`, the full path resolves to:
-
-```
-$XDG_DATA_HOME/hivemind-core/clients.json
-~/.local/share/hivemind-core/clients.json     # most Linux setups
-```
-
-The directory is created on first write. No upfront `mkdir` is needed.
-
-### Relocating the database
-
-To put the DB somewhere else, change `subfolder` (relative to
-`$XDG_DATA_HOME`) or override `$XDG_DATA_HOME` itself:
-
-```bash
-# Per-process
-XDG_DATA_HOME=/srv/hivemind hivemind-core listen
-# Resolves to /srv/hivemind/hivemind-core/clients.json
-```
-
-For arbitrary absolute paths (outside `$XDG_DATA_HOME`), there is no
-config knob. Use a symlink in `$XDG_DATA_HOME/hivemind-core/` pointing
-to the real file instead. The plugin reads and writes through that symlink
-transparently.
-
-### Multiple HiveMind instances on the same host
-
-If you run two `hivemind-core` instances on one box, give them distinct
-`name` or `subfolder` values so they don't share a file. The plugin
-does not coordinate access between processes. See
-[Concurrency](#concurrency-and-multi-instance).
+Give two servers on one host different `name` or `subfolder` values.
 
 ## Encryption
-
-Passing a non-empty `password` switches the backend from
-`JsonStorageXDG` to
-[`EncryptedJsonStorageXDG`](https://github.com/TigreGotico/json_database/blob/dev/docs/ENCRYPTION.md):
 
 ```json
 {
@@ -77,65 +51,20 @@ Passing a non-empty `password` switches the backend from
     "module": "hivemind-json-db-plugin",
     "hivemind-json-db-plugin": {
       "name": "clients",
-      "password": "a-16-byte-key!"
+      "password": "0123456789abcdef"
     }
   }
 }
 ```
 
-**Properties:**
+Replace the password with your own 16 ASCII characters. A password of another length raises an `AssertionError` with no message ([issue 43](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/issues/43)).
 
-- AES-GCM over a zlib-compressed JSON blob.
-- The file on disk is **not** valid JSON. It is a binary container.
-  You cannot `cat` / `jq` it.
-- The same `name` / `subfolder` resolution applies. The file just is not
-  human-readable.
-
-**Cryptographic caveats (inherited from `json_database`):**
-
-- **Key length:** the underlying primitive truncates keys longer than 16
-  bytes silently. Use **exactly 16 bytes**. Pad or hash to that length
-  yourself. Do not pass a 32-byte key expecting AES-256.
-- **No key rotation:** there is no built-in re-key flow. To change the
-  password you must read the DB with the old key, write a new DB with
-  the new key.
-- **No HSM, no KMS:** the password is whatever string you put in
-  `server.json`. Treat that file as a secret. Set its mode to `0600`.
-- **At-rest only:** the data is plain in process memory while
-  `JsonDB` is loaded.
-
-For threat models that exceed those constraints, use a different
-backend (e.g. an OS-level encrypted volume hosting the JSON file, or
-SQLite with `sqlcipher`).
-
-## Concurrency and multi-instance
-
-`JsonDB` is **single-writer**. The underlying `JsonStorage` uses
-`combo_lock` for in-process write safety, but two separate
-`hivemind-core` processes pointed at the same `clients.json` file will
-race on writes. The last commit wins, and an interrupted write can
-truncate the file mid-update.
-
-If you need concurrent multi-process access, use
-[`hivemind-redis-database`](https://github.com/JarbasHiveMind/hivemind-redis-database)
-or [`hivemind-sqlite-database`](https://github.com/JarbasHiveMind/hivemind-sqlite-database)
-(SQLite's WAL mode tolerates multi-reader / single-writer safely).
-
-## Capacity guidance
-
-- **Up to a few thousand clients:** comfortable. Whole-file rewrites
-  on `commit()` stay under tens of milliseconds.
-- **10k+ clients or write-heavy:** the whole-file rewrite cost shows.
-  Move to SQLite.
-- **Sharded across hosts:** out of scope. Use Redis instead.
-
-## Schema version
-
-The plugin tracks its on-disk schema version in a sibling file
-(`<name>.schema_version`) next to the JSON store. This is created
-automatically on first open after install. See [Migration](migration.md)
-for what version transitions do and how to recover from a stale
-sentinel.
+- The encrypted store is `<name>.ejson`, not `<name>.json`. It is a JSON object with `ciphertext`, `tag` and `nonce` fields.
+- The cipher is AES-GCM with the 16-character key, on zlib-compressed data.
+- A password on an existing installation opens an empty `<name>.ejson`. It does not read or remove `<name>.json`. [Operations](operations.md#move-between-backends) shows how to copy the records.
+- With a wrong password, the plugin fails at start with a `RuntimeError` that names the file. The file does not change.
+- You cannot recover a lost password, and you cannot change the password in place.
+- `server.json` holds the password. Restrict who can read that file.
 
 ---
-[← Getting Started](getting-started.md) · [Home](README.md) · [Architecture →](architecture.md)
+[Home](index.md) · [Operations →](operations.md)
