@@ -27,6 +27,15 @@ once to bring the on-disk shape up to `AbstractDB.SCHEMA_VERSION`.
 
 See [Configuration](configuration.md) for full semantics.
 
+### `insert_item`, `replace_item_if_unchanged`, `touch_item`
+
+Three writes that save at once and are safe when two processes write the
+store. `insert_item(client)` stores a client under a new id and returns the
+id. `replace_item_if_unchanged(old, new)` writes `new` when the record still
+equals `old`, `last_seen` excepted, and returns `False` when it changed.
+Both raise `KeyInUseError` when another client holds the access key.
+`touch_item(client_id, api_key, last_seen)` writes only `last_seen`.
+
 ### `add_item(client: Client) -> bool`
 
 Insert or overwrite a record keyed by `client.client_id`. Always

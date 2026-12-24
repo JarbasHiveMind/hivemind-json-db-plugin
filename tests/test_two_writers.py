@@ -217,3 +217,41 @@ def test_a_store_that_can_not_be_written_raises(store, monkeypatch):
 def test_a_reader_makes_no_lock_file(store, tmp_path):
     assert list(_open(store)) == []
     assert not list(tmp_path.rglob("*.lock"))
+
+
+def test_a_client_can_not_take_the_key_of_another_one(store):
+    db = _open(store)
+    db.insert_item(Client(0, "key"))
+    db.insert_item(Client(0, "other"))
+    old = db.get_client_by_id(1)
+    new = copy.deepcopy(old)
+    new.api_key = "other"
+    with pytest.raises(KeyInUseError):
+        db.replace_item_if_unchanged(old, new)
+    assert sorted(c.api_key for c in _open(store)) == ["key", "other"]
+
+    assert db.delete_item(Client(2, "other")) and db.commit()
+    assert db.replace_item_if_unchanged(old, new)
+    assert db.get_client_by_api_key("other").client_id == 1
+    assert db.get_client_by_api_key("key") is None
+
+
+def take_key(db, i, who):
+    """Two clients get the same new access key, each one in its process."""
+    old = db.get_client_by_id({"a": 2 * i - 1, "b": 2 * i}[who])
+    new = copy.deepcopy(old)
+    new.api_key = f"shared-{i}"
+    try:
+        return db.replace_item_if_unchanged(old, new)
+    except KeyInUseError:
+        return False
+
+
+def test_one_new_access_key_goes_to_one_client(store):
+    db = _open(store)
+    for i in range(2 * ROUNDS):
+        db.insert_item(Client(0, f"key-{i}"))
+    a, b, db = _together(store, take_key, take_key)
+    assert all(x != y for x, y in zip(a, b))
+    keys = [c.api_key for c in db]
+    assert all(keys.count(f"shared-{i}") == 1 for i in range(1, ROUNDS + 1))

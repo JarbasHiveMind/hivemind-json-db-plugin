@@ -439,6 +439,10 @@ class JsonDB(AbstractDB):
             row = cast2client(copy.deepcopy(record))
             if not row.same_row(old):
                 return False
+            if new.api_key not in (row.api_key, "revoked") and \
+                    any(r.get("api_key") == new.api_key for r in records.values()):
+                raise KeyInUseError(f"client {new.client_id} was not changed: "
+                                    f"another client holds its new access key")
             records[str(old.client_id)] = {**copy.deepcopy(new.__dict__),
                                            "last_seen": row.last_seen}
             return True
