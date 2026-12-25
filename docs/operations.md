@@ -82,7 +82,7 @@ To copy a SQLite store to JSON:
 hivemind-core migrate-db --from hivemind-sqlite-db-plugin --to hivemind-json-db-plugin
 ```
 
-This list describes hivemind-core 5.4.15a1:
+This list describes hivemind-core 5.4.15a1 or later:
 
 - It leaves the source in place and does not change `server.json`. Set `database.module` to the target backend, then restart hivemind-core.
 - It reads only the default `name` and `subfolder`, and no other setting. It does not read an encrypted store.

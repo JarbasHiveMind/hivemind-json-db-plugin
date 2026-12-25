@@ -54,9 +54,9 @@ You can read a `Client`, and then another process can change its record. When yo
 
 When `commit()` fails, it returns `False`, logs the error and drops the changes. Make the changes again.
 
-`insert_item`, `replace_item_if_unchanged` and `touch_item` save at once. Each one reads the file, compares and writes under one lock, so two processes cannot lose a change of each other. `add_item` does not have this protection: two processes that add a client with it can choose the same `client_id`, and one record then replaces the other.
+`insert_item`, `replace_item_if_unchanged` and `touch_item` save at once. They also save the pending changes of `add_item`. When the file cannot be read or written, they raise an error. Each one reads the file, compares and writes under one lock, so two processes cannot lose a change of each other. `add_item` does not have this protection: two processes that add a client with it can choose the same `client_id`, and one record then replaces the other.
 
-The lock is the file `clients.json.lock` next to the store. Keep it in place while a process uses the store. The plugin also holds the lock of `json_database`, a file in the temporary directory, because older versions of the plugin use only that one. An older process is kept out when it has the same temporary directory. If it has another one, for example in a service with its own `/tmp`, its write can still replace a change. Restart each process after an upgrade.
+The lock is a file next to the store, with `.lock` after the file name: `clients.json.lock`, or `clients.ejson.lock` for an encrypted store. When the store path is a symlink, the lock is next to the target of the link. Keep it in place while a process uses the store. The plugin also holds the lock of `json_database`, a file in the temporary directory, because older versions of the plugin use only that one. An older process is kept out when it has the same temporary directory. If it has another one, for example in a service with its own `/tmp`, its write can still replace a change. Restart each process after an upgrade.
 
 ## Schema migration
 
