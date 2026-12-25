@@ -17,7 +17,7 @@ A prerelease of hivemind-core installs this plugin as a dependency. To install o
 uv pip install -U --prerelease=allow hivemind-json-db-plugin
 ```
 
-These pages describe version 0.0.9a1 or later. hivemind-core needs Python 3.11 or later.
+These pages describe version 0.1.0a1 or later. hivemind-core needs Python 3.11 or later.
 
 ## Quickstart
 
@@ -51,7 +51,7 @@ A client can send only the bus message types that you allow. The type that the c
 
 `hivemind-core listen` starts the server. The server needs an agent that answers the messages: see [Install and run a server](https://github.com/JarbasHiveMind/HiveMind-core/blob/dev/docs/install-and-run.md).
 
-`hpm set` writes the choice to `~/.config/hivemind-core/server.json`. The command also writes a default `agent_protocol`, `binary_protocol` and `network_protocol` block when the file does not hold that block. You can also write the `database` block by hand:
+`hpm set` writes the choice to `~/.config/hivemind-core/server.json`. With hivemind-plugin-manager 0.13.1a1 or later, the command changes no other block of the file. You can also write the `database` block by hand:
 
 ```json
 {
