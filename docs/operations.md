@@ -135,7 +135,7 @@ hivemind-core allow-msg ovos.utterance.handle recognizer_loop:utterance 2
 | :--- | :--- |
 | `RuntimeError: cannot read the client store <path>` | The file is damaged, the password is wrong, or this user cannot read the file. With plugin release 0.0.8a1 and `json_database` 1.0.8a1 or later, an encrypted file of zero bytes also gives this error at start: upgrade to 0.0.9a1 or later. The file did not change. For a `PermissionError` in the message, run the command as the user that owns the store. For the other causes, see [Repair a damaged store](#repair-a-damaged-store). |
 | `PermissionError` at start | With `json_database` 1.0.8a1 or later, this user cannot read an encrypted store. Run the command as the user that owns the store. |
-| `AssertionError` at start | The password does not have 16 characters. |
+| `ValueError` at start | The configured password does not have exactly 16 characters. Use a 16-character password and restart. This validation happens before the store is accessed. |
 | The log says `Failed to save <path>` | The plugin cannot write the store, and it drops the change. Check the folder permissions and the disk space. Then make the change again. |
 | The server refuses each client | The store file is missing or has zero bytes, or you added a password and `<name>.ejson` holds no clients. For a file of zero bytes, stop hivemind-core and restore a backup. |
 | `KeyError: "'hivemind-json-db-plugin' not found. Available plugins: [...]"` | The package is not installed in the environment that runs hivemind-core. |

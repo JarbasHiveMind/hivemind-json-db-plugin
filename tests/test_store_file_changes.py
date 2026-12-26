@@ -5,6 +5,7 @@ Both open the same store file.
 """
 import pytest
 from hivemind_plugin_manager.database import Client
+from json_database.crypto import encrypt_as_json
 
 import hivemind_json_database
 from hivemind_json_database import JsonDB
@@ -157,6 +158,19 @@ def test_file_damaged_behind_a_running_server(open_db, store):
     store.write_text(good)
     assert server.get_client_by_api_key("hall").client_id == 2
     assert server.get_client_by_api_key("kitchen").client_id == 1
+
+
+@pytest.mark.parametrize("password", ["0123456789abcde", "0123456789abcdefg"],
+                         ids=["15-characters", "17-characters"])
+def test_invalid_password_length_is_refused(open_db, password):
+    with pytest.raises(ValueError, match="password must be exactly 16 characters"):
+        open_db(password)
+
+
+def test_16_character_password_opens_encrypted_store(open_db, encrypted_store):
+    records = {"1": {"client_id": 1, "api_key": "kitchen"}}
+    encrypted_store.write_text(encrypt_as_json(PASSWORD, records), encoding="utf-8")
+    assert keys_on_disk(open_db, PASSWORD) == {1: "kitchen"}
 
 
 def test_wrong_password_is_refused_and_keeps_the_file(open_db, encrypted_store):

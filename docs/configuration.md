@@ -57,7 +57,7 @@ Give two servers on one host different `name` or `subfolder` values.
 }
 ```
 
-Replace the password with your own 16 ASCII characters. A password of another length raises an `AssertionError` with no message ([issue 43](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/issues/43)).
+Replace the password with your own 16 ASCII characters. A non-empty password of another length raises a `ValueError` with a descriptive message during initialization, before the store is accessed ([issue 43](https://github.com/JarbasHiveMind/hivemind-json-db-plugin/issues/43)).
 
 - The encrypted store is `<name>.ejson`, not `<name>.json`. It is a JSON object with `ciphertext`, `tag` and `nonce` fields.
 - The cipher is AES-GCM with the 16-character key, on zlib-compressed data.

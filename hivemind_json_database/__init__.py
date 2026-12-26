@@ -37,6 +37,9 @@ class JsonDB(AbstractDB):
     atomic_writes: ClassVar[bool] = True
 
     def __post_init__(self):
+        if self.password and len(self.password) != 16:
+            raise ValueError("The database password must be exactly 16 characters.")
+
         # guards the in-memory records and the bookkeeping below, because a
         # lookup can replace them when the file changes
         self._lock = threading.RLock()
